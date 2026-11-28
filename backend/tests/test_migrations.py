@@ -1,3 +1,4 @@
+import logging
 from typing import cast
 
 import pytest
@@ -12,6 +13,7 @@ from sqlmodel import SQLModel
 from app.ai.vectorstore import stored_embedding_dimensions
 from app.core.config import settings
 from app.core.database import engine
+from app.core.migrations import upgrade_database
 
 PORTABLE_ID_TABLES = {
     "users",
@@ -35,6 +37,7 @@ BACKUP_TABLES = {
 def _alembic_config() -> Config:
     config = Config("alembic.ini")
     config.set_main_option("script_location", "alembic")
+    config.attributes["configure_logger"] = False
     return config
 
 
@@ -687,3 +690,23 @@ def _note_versions(connection: Connection) -> list[tuple[int, int, str]]:
         text("SELECT note_id, version, title FROM note_versions ORDER BY note_id, version")
     )
     return [(row.note_id, row.version, row.title) for row in rows]
+
+
+def test_migrating_in_process_leaves_the_app_logging_alone(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The app migrates at startup, after its modules have created their loggers
+    probe = logging.getLogger("app.migration_probe")
+    root = logging.getLogger()
+    root_state = (root.level, list(root.handlers))
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+    upgrade_database(engine)
+
+    assert not probe.disabled
+    assert (root.level, list(root.handlers)) == root_state
+    with caplog.at_level(logging.INFO, logger="app.migration_probe"):
+        probe.info("still logging")
+    assert "still logging" in caplog.text

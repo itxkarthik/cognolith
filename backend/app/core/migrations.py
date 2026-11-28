@@ -42,6 +42,7 @@ def _alembic_config() -> Config:
     config = Config(str(backend_root / "alembic.ini"))
     config.set_main_option("script_location", str(backend_root / "alembic"))
     config.set_main_option("sqlalchemy.url", settings.get_database_url().replace("%", "%%"))
+    config.attributes["configure_logger"] = False
     return config
 
 

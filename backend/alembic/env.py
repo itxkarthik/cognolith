@@ -14,9 +14,9 @@ from app.models import chat, document, note, user  # noqa: F401
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.get_database_url().replace("%", "%%"))
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-if config.config_file_name is not None:
+# The CLI logs through alembic.ini. A caller migrating in-process keeps its own logging:
+# fileConfig would replace the root handlers and disable every existing logger.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 # add your model's MetaData object here
