@@ -1,6 +1,6 @@
 """
-Per-chat-session generation guard and cancel signals, shared by the streaming,
-non-streaming and WebSocket reply paths.
+Per-chat-session generation guard and cancel signals, shared by the streaming and
+non-streaming reply paths.
 
 Claims live in Postgres so they hold across backend processes: at most one reply is
 generated per chat session, and a cancel request reaches the process generating

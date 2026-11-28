@@ -195,8 +195,6 @@ class Settings(BaseSettings):
         1024 * 1024 * 15
     )  # 15 MB (slightly larger than max file to allow form overhead)
     ALLOWED_EXTENSIONS: list[str] = [".pdf", ".md", ".docx", ".txt"]
-    WEBSOCKET_MAX_MESSAGE_SIZE: int = 64 * 1024
-    WEBSOCKET_MAX_CONTENT_LENGTH: int = 10_000
 
     # Google Drive backups
     GOOGLE_DRIVE_CLIENT_ID: str | None = None
