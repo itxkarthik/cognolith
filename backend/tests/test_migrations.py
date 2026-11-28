@@ -44,7 +44,11 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0017_note_versions_table"
+    assert script.get_current_head() == "0018_timezone_aware_timestamps"
+    assert (
+        script.get_revision("0018_timezone_aware_timestamps").down_revision
+        == "0017_note_versions_table"
+    )
     assert (
         script.get_revision("0017_note_versions_table").down_revision
         == "0016_multi_process_coordination"
@@ -710,3 +714,43 @@ def test_migrating_in_process_leaves_the_app_logging_alone(
     with caplog.at_level(logging.INFO, logger="app.migration_probe"):
         probe.info("still logging")
     assert "still logging" in caplog.text
+
+
+def test_timestamp_migration_keeps_each_stored_instant() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0017_note_versions_table")
+    with engine.begin() as connection:
+        _insert_user(connection, "timestamps@example.com")
+        # What the app stored: UTC wall time in a naive column
+        connection.execute(text("UPDATE users SET created_at = '2026-01-02 10:30:00'"))
+
+    command.upgrade(config, "head")
+
+    with engine.begin() as connection:
+        assert _naive_timestamp_columns(connection) == set()
+        connection.execute(text("SET LOCAL TIME ZONE 'Asia/Kolkata'"))
+        assert connection.execute(
+            text("SELECT created_at = TIMESTAMPTZ '2026-01-02 10:30:00+00' FROM users")
+        ).scalar_one()
+
+    command.downgrade(config, "0017_note_versions_table")
+    with engine.begin() as connection:
+        assert "users.created_at" in _naive_timestamp_columns(connection)
+        assert str(
+            connection.execute(text("SELECT created_at FROM users")).scalar_one()
+        ) == "2026-01-02 10:30:00"
+        connection.execute(text("DELETE FROM users"))
+    command.upgrade(config, "head")
+
+
+def _naive_timestamp_columns(connection: Connection) -> set[str]:
+    rows = connection.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'"
+        )
+    )
+    return {f"{row.table_name}.{row.column_name}" for row in rows}

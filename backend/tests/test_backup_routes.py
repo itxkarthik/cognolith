@@ -629,7 +629,7 @@ def test_backup_list_adopts_trusted_remote_snapshot_for_current_user(
     assert adopted.checksum == remote.metadata.archive_checksum
     assert adopted.archive_size_bytes == remote.size
     assert adopted.item_counts == {"notes": 3, "documents": 2}
-    assert adopted.created_at == created_at.replace(tzinfo=None)
+    assert adopted.created_at == created_at
     assert adopted.completed_at == created_at
 
 

@@ -13,6 +13,7 @@ from app.utils.sanitization import sanitize_plain_text
 
 from .chat import TimestampMixin
 from .portable import PortableIdMixin
+from .utc_datetime import UTCDateTime
 
 
 def normalize_email(value: str) -> str:
@@ -131,7 +132,7 @@ class User(PortableIdMixin, TimestampMixin, UserBase, SQLModel, table=True):
 
     is_verified: bool = Field(default=False)
     is_deleted: bool = Field(default=False)
-    last_login_at: datetime | None = Field(default=None)
+    last_login_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     # New address awaiting confirmation; `email` keeps working until it is confirmed
     pending_email: str | None = Field(default=None, max_length=255)
     # Embedded in every access token; bumping it rejects all earlier tokens at once
@@ -304,7 +305,9 @@ class ActivityLogs(SQLModel, table=True):
     details: dict | None = Field(default=None, sa_column=Column(JSONB))
     ip_address: str | None = Field(default=None)  # Store as string for INET type
     user_agent: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     user: User = Relationship(back_populates="activity_logs")
@@ -321,12 +324,12 @@ class RefreshToken(TimestampMixin, SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", ondelete="CASCADE", nullable=False)
     hashed_token: str = Field(nullable=False, max_length=64)
-    expires_at: datetime = Field(nullable=False)
+    expires_at: datetime = Field(sa_type=UTCDateTime, nullable=False)
     revoked: bool = Field(default=False)
     # All tokens rotated from one login share a family, so reuse of a rotated
     # token can revoke every descendant of it.
     family_id: str = Field(default_factory=lambda: uuid4().hex, nullable=False, max_length=32)
-    revoked_at: datetime | None = Field(default=None)
+    revoked_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
 
     user: User = Relationship()
 
@@ -339,8 +342,10 @@ class TokenBlacklist(SQLModel, table=True):
     )
     id: int | None = Field(default=None, primary_key=True)
     jti: str = Field(nullable=False, max_length=36)
-    expires_at: datetime = Field(nullable=False)
-    blacklisted_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    expires_at: datetime = Field(sa_type=UTCDateTime, nullable=False)
+    blacklisted_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
 
 class Message(SQLModel):

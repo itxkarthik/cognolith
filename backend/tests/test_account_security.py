@@ -9,6 +9,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
@@ -136,6 +137,31 @@ def test_bearer_clients_get_a_new_access_token_after_credential_changes(
     assert confirmed.json()["email"] == "new@example.com"
     latest = {"Authorization": f"Bearer {confirmed.json()['access_token']}"}
     assert (_me_status(renewed), _me_status(latest)) == (401, 200)
+
+
+def test_api_timestamps_carry_a_utc_offset(session: Session) -> None:
+    # Without one, browsers read the time as local
+    _create_user(session)
+    browser, _ = _sign_in()
+
+    created_at = browser.get(f"{API}/users/me").json()["created_at"]
+
+    parsed = datetime.fromisoformat(created_at)
+    assert parsed.utcoffset() is not None, created_at
+    assert abs(datetime.now(UTC) - parsed) < timedelta(minutes=5)
+
+
+def test_a_naive_timestamp_is_stored_as_utc_whatever_the_session_zone(session: Session) -> None:
+    user = _create_user(session)
+    session.connection().execute(text("SET TIME ZONE 'Asia/Kolkata'"))
+    try:
+        user.last_login_at = datetime(2026, 1, 2, 10, 30)  # noqa: DTZ001 - naive on purpose
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        assert user.last_login_at == datetime(2026, 1, 2, 10, 30, tzinfo=UTC)
+    finally:
+        session.connection().execute(text("RESET TIME ZONE"))
 
 
 def test_revoke_all_rejects_access_tokens_immediately(session: Session) -> None:

@@ -9,6 +9,7 @@ from sqlmodel import Column, Field, Index, Relationship, SQLModel, UniqueConstra
 
 from .chat import TimestampMixin
 from .portable import PortableIdMixin
+from .utc_datetime import UTCDateTime
 
 if TYPE_CHECKING:
     from .note import Notes
@@ -58,8 +59,8 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     tags: list[str] = Field(default_factory=list, sa_column=Column(ARRAY(String)))
     language: str = Field(default="en", max_length=10)
     status: str = Field(default="processing", max_length=50)
-    processing_started_at: datetime | None = Field(default=None)
-    processing_completed_at: datetime | None = Field(default=None)
+    processing_started_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
+    processing_completed_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     processing_error: str | None = Field(default=None)
     # Runs started, so a file that crashes the process isn't retried forever
     processing_attempts: int = Field(default=0)
@@ -70,7 +71,9 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     word_count: int | None = Field(default=None)
     page_count: int | None = Field(default=None)
     chunk_count: int = Field(default=0)
-    last_accessed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    last_accessed_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     user: "User" = Relationship(back_populates="documents")

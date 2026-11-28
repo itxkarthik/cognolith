@@ -182,6 +182,8 @@ Alembic is the authoritative schema manager. The backend applies pending migrati
 docker compose exec db pg_dump -U postgres knowledge_assistant > knowledge_assistant-backup.sql
 ```
 
+Migration `0018_timezone_aware_timestamps` converts every timestamp column to `timestamptz`, which rewrites the tables that have one and locks each while it runs. On a large database, expect startup to take longer for that one upgrade.
+
 Inspect and apply migrations manually when needed:
 
 ```bash

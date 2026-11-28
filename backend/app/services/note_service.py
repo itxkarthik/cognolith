@@ -901,10 +901,7 @@ def _should_snapshot(*, session: Session, note: Notes, update_data: dict[str, ob
     previous = _latest_version(session=session, note_id=_require_persisted_id(note.id, "Note"))
     if previous is None:
         return True
-    created_at = previous.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
-    return datetime.now(UTC) - created_at >= NOTE_VERSION_INTERVAL
+    return datetime.now(UTC) - previous.created_at >= NOTE_VERSION_INTERVAL
 
 
 def _prune_version_history(*, session: Session, note: Notes) -> None:
