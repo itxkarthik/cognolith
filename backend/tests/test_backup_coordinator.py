@@ -19,7 +19,7 @@ from app.models.backup import (
     WorkspaceBackup,
 )
 from app.models.user import User
-from app.services.backup_archive import BackupExportResult, BackupManifestV1
+from app.services.backup_archive import BackupExportResult, BackupManifest
 from app.services.backup_coordinator import BackupCoordinator, BackupPreconditionError
 from app.services.backup_store import BackupObjectMetadata, StoredBackup
 from app.services.google_drive_oauth import derive_drive_owner_id
@@ -47,7 +47,7 @@ class RecordingExporter:
         if self.failure is not None:
             raise self.failure
         destination.write_bytes(ARCHIVE_BYTES)
-        manifest = BackupManifestV1(
+        manifest = BackupManifest(
             schema_version=1,
             backup_id=backup_id or uuid4(),
             owner_id=self.manifest_owner_id or user.portable_id,

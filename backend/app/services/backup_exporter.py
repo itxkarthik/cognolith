@@ -11,11 +11,19 @@ from sqlmodel import Session, col, select
 from app.core.config import settings
 from app.models.chat import ChatMessages, ChatSession
 from app.models.document import Document
-from app.models.note import NoteFolders, NoteLinks, Notes, NoteTagRelations, NoteTags, NoteTemplates
+from app.models.note import (
+    NoteFolders,
+    NoteLinks,
+    Notes,
+    NoteTagRelations,
+    NoteTags,
+    NoteTemplates,
+    NoteVersions,
+)
 from app.models.user import User, UserSettings
 from app.services.backup_archive import (
     BackupExportResult,
-    BackupManifestV1,
+    BackupManifest,
     VersionedZipWriter,
     canonical_json_bytes,
     open_validated_source,
@@ -34,6 +42,7 @@ InvalidBackupReference = InvalidBackupReferenceError
 
 RECORD_FILENAMES = {
     "notes": "notes.json",
+    "note_versions": "note_versions.json",
     "folders": "folders.json",
     "tags": "tags.json",
     "note_tag_relations": "note_tag_relations.json",
@@ -88,7 +97,7 @@ class BackupExporter:
         counts: dict[str, int] = {}
         destination = Path(destination)
         temporary_destination = destination.with_name(f".{destination.name}.{uuid4().hex}.part")
-        manifest: BackupManifestV1 | None = None
+        manifest: BackupManifest | None = None
 
         try:
             with VersionedZipWriter(temporary_destination, self.maximum_archive_size) as archive:
@@ -96,8 +105,8 @@ class BackupExporter:
                     filename = RECORD_FILENAMES[name]
                     checksums[filename], counts[name] = archive.write_json_array(filename, records)
                 self._write_document_files(archive, user.id, checksums)
-                manifest = BackupManifestV1(
-                    schema_version=1,
+                manifest = BackupManifest(
+                    schema_version=2,
                     backup_id=archive_backup_id,
                     owner_id=user.portable_id,
                     created_at=created_at,
@@ -126,6 +135,7 @@ class BackupExporter:
     ) -> Iterable[tuple[str, Iterable[Mapping[str, Any]]]]:
         return (
             ("notes", self._iter_notes(user_id)),
+            ("note_versions", self._iter_note_versions(user_id)),
             ("folders", self._iter_folders(user_id, default_folder.id if default_folder else None)),
             ("tags", self._iter_tags(user_id)),
             ("note_tag_relations", self._iter_tag_relations(user_id)),
@@ -146,6 +156,24 @@ class BackupExporter:
         for note in self._iterate(statement):
             if not note.is_deleted or self._is_required_note(note, user_id):
                 yield self._note_record(note, user_id)
+
+    def _iter_note_versions(self, user_id: int) -> Iterator[Mapping[str, Any]]:
+        statement = (
+            select(NoteVersions, Notes)
+            .join(Notes, col(Notes.id) == NoteVersions.note_id)
+            .where(Notes.user_id == user_id)
+            .order_by(col(Notes.portable_id), col(NoteVersions.version), col(NoteVersions.id))
+        )
+        for version, note in self._iterate(statement):
+            # Versions of the exported notes only
+            if not note.is_deleted or self._is_required_note(note, user_id):
+                yield {
+                    "note_id": str(note.portable_id),
+                    "version": version.version,
+                    "title": version.title,
+                    "content": version.content,
+                    "created_at": _record_time(version.created_at),
+                }
 
     def _iter_folders(
         self, user_id: int, default_folder_id: int | None
@@ -289,7 +317,6 @@ class BackupExporter:
             ChatSession, note.linked_chat_session_id, user_id, "note chat session"
         )
         parent = self._optional_owned(Notes, note.parent_note_id, user_id, "note parent")
-        previous = self._optional_owned(Notes, note.previous_version_id, user_id, "note version")
         return {
             "id": str(note.portable_id),
             "created_at": _record_time(note.created_at),
@@ -309,7 +336,6 @@ class BackupExporter:
             "linked_chat_session_id": str(session.portable_id) if session else None,
             "parent_note_id": str(parent.portable_id) if parent else None,
             "version": note.version,
-            "previous_version_id": str(previous.portable_id) if previous else None,
             "is_public": note.is_public,
             "is_deleted": note.is_deleted,
             "last_edited_at": _record_time(note.last_edited_at),
@@ -364,18 +390,13 @@ class BackupExporter:
         pending = list(required)
         while pending:
             note = notes_by_id[pending.pop()]
-            for relationship, target_id in (
-                ("parent", note.parent_note_id),
-                ("version", note.previous_version_id),
-            ):
-                if target_id is None or target_id in required:
-                    continue
-                if target_id not in notes_by_id:
-                    raise InvalidBackupReference(
-                        f"Backup note {relationship} belongs to another user"
-                    )
-                required.add(target_id)
-                pending.append(target_id)
+            target_id = note.parent_note_id
+            if target_id is None or target_id in required:
+                continue
+            if target_id not in notes_by_id:
+                raise InvalidBackupReference("Backup note parent belongs to another user")
+            required.add(target_id)
+            pending.append(target_id)
         return required
 
     def _is_required_folder(
@@ -492,7 +513,7 @@ def _record_time(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _manifest_record(manifest: BackupManifestV1) -> Mapping[str, Any]:
+def _manifest_record(manifest: BackupManifest) -> Mapping[str, Any]:
     return {
         "schema_version": manifest.schema_version,
         "backup_id": str(manifest.backup_id),

@@ -39,6 +39,7 @@ from app.models.note import (
     NoteTagRelations,
     NoteTags,
     NoteTemplates,
+    NoteVersions,
 )
 from app.models.user import (
     LlmProvider,
@@ -84,6 +85,11 @@ class _OpenedDestination:
     parent_descriptor: int | None
 
 
+# v1 kept note versions as hidden notes (see _move_v1_snapshots_to_versions)
+_RECORD_FILENAMES_BY_SCHEMA = {
+    1: {name: filename for name, filename in RECORD_FILENAMES.items() if name != "note_versions"},
+    2: RECORD_FILENAMES,
+}
 _MANIFEST_FIELDS = {
     "schema_version",
     "backup_id",
@@ -114,11 +120,11 @@ _RECORD_FIELDS = {
         "linked_chat_session_id",
         "parent_note_id",
         "version",
-        "previous_version_id",
         "is_public",
         "is_deleted",
         "last_edited_at",
     },
+    "note_versions": {"note_id", "version", "title", "content", "created_at"},
     "folders": {
         "id",
         "created_at",
@@ -208,8 +214,8 @@ _UUID_FIELDS = {
         "linked_document_id",
         "linked_chat_session_id",
         "parent_note_id",
-        "previous_version_id",
     },
+    "note_versions": {"note_id"},
     "folders": {"id", "parent_folder_id"},
     "tags": {"id"},
     "note_tag_relations": {"note_id", "tag_id"},
@@ -222,6 +228,7 @@ _UUID_FIELDS = {
 }
 _DATETIME_FIELDS = {
     "notes": {"created_at", "updated_at", "last_edited_at"},
+    "note_versions": {"created_at"},
     "folders": {"created_at", "updated_at"},
     "tags": {"created_at"},
     "note_tag_relations": {"created_at"},
@@ -253,6 +260,7 @@ _BOOL_FIELDS = {
 }
 _INT_FIELDS = {
     "notes": {"version"},
+    "note_versions": {"version"},
     "folders": {"sort_order"},
     "documents": {"file_size"},
     "user_preferences": {
@@ -277,7 +285,6 @@ _NULLABLE_FIELDS = {
         "linked_document_id",
         "linked_chat_session_id",
         "parent_note_id",
-        "previous_version_id",
         "last_edited_at",
     },
     "folders": {"description", "parent_folder_id", "color", "icon", "emoji"},
@@ -307,6 +314,7 @@ _MAX_STRING_LENGTHS = {
     ("notes", "content_type"): 20,
     ("notes", "color"): 20,
     ("notes", "emoji"): 10,
+    ("note_versions", "title"): 500,
     ("folders", "name"): 255,
     ("folders", "color"): 20,
     ("folders", "icon"): 50,
@@ -501,7 +509,11 @@ class BackupImporter:
                     expected_archive_backup_id,
                 )
                 records = self._read_records(archive, entries, validated_manifest)
-                document_entries = self._validate_records(records, entries)
+                if validated_manifest["schema_version"] == 1:
+                    self._move_v1_snapshots_to_versions(records)
+                document_entries = self._validate_records(
+                    records, entries, validated_manifest["record_filenames"]
+                )
                 self._verify_checksums(archive, entries, validated_manifest["checksums"])
         except (BadZipFile, OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
             if isinstance(error, UnsafeBackupArchive):
@@ -658,8 +670,10 @@ class BackupImporter:
     ) -> dict[str, Any]:
         if not isinstance(value, dict) or set(value) != _MANIFEST_FIELDS:
             raise UnsafeBackupArchive("Backup manifest shape is invalid")
-        if type(value["schema_version"]) is not int or value["schema_version"] != 1:
+        schema_version = value["schema_version"]
+        if type(schema_version) is not int or schema_version not in _RECORD_FILENAMES_BY_SCHEMA:
             raise UnsafeBackupArchive("Backup schema version is unsupported")
+        record_filenames = _RECORD_FILENAMES_BY_SCHEMA[schema_version]
         backup_id = self._uuid(value["backup_id"])
         if expected_backup_id is not None and backup_id != expected_backup_id:
             raise UnsafeBackupArchive(
@@ -672,12 +686,12 @@ class BackupImporter:
         app_version = value["app_version"]
         if not isinstance(app_version, str) or app_version not in self.supported_app_versions:
             raise UnsafeBackupArchive("Backup application version is unsupported")
-        if value["record_filenames"] != RECORD_FILENAMES:
+        if value["record_filenames"] != record_filenames:
             raise UnsafeBackupArchive("Backup record filenames are invalid")
         counts = value["counts"]
         if (
             not isinstance(counts, dict)
-            or set(counts) != set(RECORD_FILENAMES)
+            or set(counts) != set(record_filenames)
             or any(type(count) is not int or count < 0 for count in counts.values())
         ):
             raise UnsafeBackupArchive("Backup record counts are invalid")
@@ -695,7 +709,8 @@ class BackupImporter:
         ):
             raise UnsafeBackupArchive("Backup entry checksums are invalid")
         return {
-            "schema_version": 1,
+            "schema_version": schema_version,
+            "record_filenames": record_filenames,
             "backup_id": backup_id,
             "owner_id": owner_id,
             "created_at": created_at,
@@ -708,7 +723,7 @@ class BackupImporter:
         self, archive: ZipFile, entries: Mapping[str, ZipInfo], manifest: Mapping[str, Any]
     ) -> dict[str, list[dict[str, Any]]]:
         records: dict[str, list[dict[str, Any]]] = {}
-        for entity, filename in RECORD_FILENAMES.items():
+        for entity, filename in manifest["record_filenames"].items():
             info = entries.get(filename)
             if info is None:
                 raise UnsafeBackupArchive("Required backup record file is missing")
@@ -720,8 +735,77 @@ class BackupImporter:
             records[entity] = value
         return records
 
+    def _move_v1_snapshots_to_versions(self, records: dict[str, list[dict[str, Any]]]) -> None:
+        """
+        Turn a v1 archive into v2 records: its version snapshots are notes chained
+        through previous_version_id; they become note_versions of the note heading
+        the chain, as migration 0017 does to the database.
+        """
+        notes = records["notes"]
+        if any("previous_version_id" not in record for record in notes):
+            raise UnsafeBackupArchive("Backup record fields are invalid")
+        identifiers = {self._uuid(record["id"]) for record in notes}
+        if len(identifiers) != len(notes):
+            raise UnsafeBackupArchive("Backup contains a duplicate portable UUID")
+        for record in notes:
+            target = record["previous_version_id"]
+            if target is not None and self._uuid(target) not in identifiers:
+                raise UnsafeBackupArchive("Backup relationship target is missing")
+        self._reject_cycles(notes, "previous_version_id")
+
+        by_id = {self._uuid(record["id"]): record for record in notes}
+        previous = {
+            identifier: None if record["previous_version_id"] is None
+            else self._uuid(record["previous_version_id"])
+            for identifier, record in by_id.items()
+        }
+        referenced = {target for target in previous.values() if target is not None}
+        snapshot_ids: set[UUID] = set()
+        versions: list[dict[str, Any]] = []
+        for identifier in by_id.keys() - referenced:
+            current = previous[identifier]
+            while current is not None:
+                snapshot = by_id[current]
+                # `is True`: the fields aren't type-checked until v2 validation runs
+                if snapshot["is_deleted"] is not True or snapshot["is_archived"] is not True:
+                    break
+                snapshot_ids.add(current)
+                versions.append(
+                    {
+                        "note_id": str(identifier),
+                        "version": snapshot["version"],
+                        "title": snapshot["title"],
+                        "content": snapshot["content"],
+                        "created_at": snapshot["created_at"],
+                    }
+                )
+                current = previous[current]
+
+        for record in notes:
+            del record["previous_version_id"]
+        records["notes"] = [
+            record for record in notes if self._uuid(record["id"]) not in snapshot_ids
+        ]
+        records["note_versions"] = versions
+        # The app never tagged or linked a snapshot; drop any rows that point at one
+        snapshot_refs = {str(identifier) for identifier in snapshot_ids}
+        records["note_tag_relations"] = [
+            record
+            for record in records["note_tag_relations"]
+            if record.get("note_id") not in snapshot_refs
+        ]
+        records["links"] = [
+            record
+            for record in records["links"]
+            if record.get("source_note_id") not in snapshot_refs
+            and record.get("target_note_id") not in snapshot_refs
+        ]
+
     def _validate_records(
-        self, records: dict[str, list[dict[str, Any]]], entries: Mapping[str, ZipInfo]
+        self,
+        records: dict[str, list[dict[str, Any]]],
+        entries: Mapping[str, ZipInfo],
+        record_filenames: Mapping[str, str],
     ) -> dict[UUID, str]:
         identifiers: dict[str, set[UUID]] = {}
         for entity, entity_records in records.items():
@@ -737,7 +821,7 @@ class BackupImporter:
         if len(records["user_preferences"]) > 1:
             raise UnsafeBackupArchive("Backup contains multiple preference records")
         self._validate_relationships(records, identifiers)
-        return self._validate_document_entries(records["documents"], entries)
+        return self._validate_document_entries(records["documents"], entries, record_filenames)
 
     def _validate_record(self, entity: str, record: dict[str, Any]) -> None:
         if set(record) != _RECORD_FIELDS[entity]:
@@ -775,7 +859,7 @@ class BackupImporter:
                     raise UnsafeBackupArchive("Backup record string is too long")
         if entity == "documents" and record["file_size"] < 0:
             raise UnsafeBackupArchive("Backup document size is invalid")
-        if entity == "notes" and record["version"] < 1:
+        if entity in {"notes", "note_versions"} and record["version"] < 1:
             raise UnsafeBackupArchive("Backup note version is invalid")
         if entity == "user_preferences":
             self._validate_preference_domains(record)
@@ -804,7 +888,7 @@ class BackupImporter:
             ("notes", "linked_document_id"): "documents",
             ("notes", "linked_chat_session_id"): "chat_sessions",
             ("notes", "parent_note_id"): "notes",
-            ("notes", "previous_version_id"): "notes",
+            ("note_versions", "note_id"): "notes",
             ("note_tag_relations", "note_id"): "notes",
             ("note_tag_relations", "tag_id"): "tags",
             ("links", "source_note_id"): "notes",
@@ -819,7 +903,6 @@ class BackupImporter:
                     raise UnsafeBackupArchive("Backup relationship target is missing")
         self._reject_cycles(records["folders"], "parent_folder_id")
         self._reject_cycles(records["notes"], "parent_note_id")
-        self._reject_cycles(records["notes"], "previous_version_id")
 
     def _reject_cycles(self, records: list[dict[str, Any]], relationship: str) -> None:
         parents = {
@@ -838,10 +921,13 @@ class BackupImporter:
                 current = parents.get(current)
 
     def _validate_document_entries(
-        self, documents: list[dict[str, Any]], entries: Mapping[str, ZipInfo]
+        self,
+        documents: list[dict[str, Any]],
+        entries: Mapping[str, ZipInfo],
+        record_filenames: Mapping[str, str],
     ) -> dict[UUID, str]:
         document_entries: dict[UUID, str] = {}
-        expected_names = set(RECORD_FILENAMES.values()) | {"manifest.json"}
+        expected_names = set(record_filenames.values()) | {"manifest.json"}
         for document in documents:
             identifier = self._uuid(document["id"])
             filename = document["file_name"]
@@ -1254,6 +1340,16 @@ class BackupImporter:
             documents=documents,
             chats=chats,
         )
+        self.session.add_all(
+            NoteVersions(
+                note_id=self._required_id(notes, record["note_id"]),
+                version=record["version"],
+                title=record["title"],
+                content=record["content"],
+                created_at=self._datetime(record["created_at"]),
+            )
+            for record in records["note_versions"]
+        )
         self._insert_note_relations(
             records,
             notes=notes,
@@ -1470,9 +1566,6 @@ class BackupImporter:
         for record in records:
             model = models[self._uuid(record["id"])]
             model.parent_note_id = self._mapped_id(models, record["parent_note_id"])
-            model.previous_version_id = self._mapped_id(
-                models, record["previous_version_id"]
-            )
             self.session.add(model)
         self.session.flush()
         return models

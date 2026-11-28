@@ -148,9 +148,6 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     revision: int = Field(default=1, sa_column_kwargs={"server_default": "1"})
     # Sent by a client that may repeat a create (an offline replay); unique per user
     client_request_id: str | None = Field(default=None, max_length=64)
-    previous_version_id: int | None = Field(
-        default=None, foreign_key="notes.id", ondelete="SET NULL"
-    )
     is_public: bool = Field(default=False)
     is_locked: bool = Field(default=False)
     is_deleted: bool = Field(default=False)
@@ -190,12 +187,6 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
             "foreign_keys": "[Notes.parent_note_id]",
         },
     )
-    previous_version: Optional["Notes"] | None = Relationship(
-        sa_relationship_kwargs={
-            "remote_side": "[Notes.id]",
-            "foreign_keys": "[Notes.previous_version_id]",
-        }
-    )
     locked_by_user: Optional["User"] | None = Relationship(
         sa_relationship_kwargs={"foreign_keys": "[Notes.locked_by]"}
     )
@@ -209,6 +200,21 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
         back_populates="target_note",
         sa_relationship_kwargs={"foreign_keys": "[NoteLinks.target_note_id]"},
     )
+
+
+class NoteVersions(SQLModel, table=True):
+    """An earlier title and content of a note, kept for its version history."""
+
+    __tablename__: ClassVar[str] = "note_versions"  # pyright: ignore[reportIncompatibleVariableOverride]
+    __table_args__ = (Index("ix_note_versions_note_version", "note_id", "version"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    note_id: int = Field(foreign_key="notes.id", ondelete="CASCADE", nullable=False)
+    # The note's version number while it had this title and content; rises per note
+    version: int = Field(nullable=False)
+    title: str = Field(nullable=False, max_length=500)
+    content: str = Field(nullable=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class NoteTags(PortableIdMixin, SQLModel, table=True):
