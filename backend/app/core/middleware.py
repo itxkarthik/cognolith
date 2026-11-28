@@ -7,6 +7,7 @@ BaseHTTPMiddleware ran every layer in its own task with a memory stream, adding
 latency per request and getting in the way of streamed responses.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -14,7 +15,7 @@ import time
 import uuid
 
 from slowapi import Limiter
-from slowapi.middleware import _find_route_handler, _should_exempt, async_check_limits
+from slowapi.middleware import _find_route_handler, _should_exempt, sync_check_limits
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -315,7 +316,11 @@ class RateLimitMiddleware:
             return
 
         request = Request(scope, receive=receive)
-        error_response, inject_headers = await async_check_limits(limiter, request, handler, app)
+        # The check is a blocking storage round trip (Redis with REDIS_URL); in a thread,
+        # a slow store delays only this request. The 429 handler is slowapi's sync one.
+        error_response, inject_headers = await asyncio.to_thread(
+            sync_check_limits, limiter, request, handler, app
+        )
         if error_response is not None:
             await error_response(scope, receive, send)
             return

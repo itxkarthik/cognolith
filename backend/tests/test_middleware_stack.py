@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -225,6 +226,68 @@ async def test_a_stream_passes_through_chunk_by_chunk() -> None:
     assert "x-ratelimit-limit" in headers
     bodies = [message.get("body") for message in sent if message["type"] == "http.response.body"]
     assert [body for body in bodies if body] == [b"data: 0\n\n", b"data: 1\n\n", b"data: 2\n\n"]
+
+
+@pytest.mark.asyncio
+async def test_a_slow_rate_limit_store_does_not_block_the_event_loop() -> None:
+    async def limited(_: Request) -> JSONResponse:
+        return JSONResponse({"ok": True})
+
+    inner = Starlette(routes=[Route("/json", limited)])
+    limiter = Limiter(key_func=get_remote_address, default_limits=["1/minute"])
+    hit = limiter.limiter.hit
+
+    def slow_hit(*args: Any, **kwargs: Any) -> bool:
+        time.sleep(0.3)  # a Redis round trip that hangs
+        return hit(*args, **kwargs)
+
+    limiter.limiter.hit = slow_hit  # type: ignore[method-assign]
+    inner.state.limiter = limiter
+    middleware = RateLimitMiddleware(inner)
+
+    async def get() -> int:
+        sent: list[Message] = []
+
+        async def receive() -> Message:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message: Message) -> None:
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/json",
+            "raw_path": b"/json",
+            "query_string": b"",
+            "headers": [],
+            "client": ("127.0.0.1", 1),
+            "server": ("test", 80),
+            "scheme": "http",
+            "root_path": "",
+            "app": inner,
+            "http_version": "1.1",
+        }
+        await middleware(scope, receive, send)  # pyright: ignore[reportArgumentType]
+        return next(m["status"] for m in sent if m["type"] == "http.response.start")
+
+    ticks = [time.monotonic()]
+
+    async def heartbeat() -> None:
+        while True:
+            await asyncio.sleep(0.01)
+            ticks.append(time.monotonic())
+
+    beating = asyncio.create_task(heartbeat())
+    try:
+        statuses = [await get(), await get()]
+    finally:
+        beating.cancel()
+    ticks.append(time.monotonic())
+
+    assert statuses == [200, 429]  # the check still counts, off the loop
+    pause = max(later - earlier for earlier, later in zip(ticks, ticks[1:]))
+    assert pause < 0.15, f"the loop paused {pause * 1000:.0f} ms"
 
 
 @pytest.mark.parametrize(
