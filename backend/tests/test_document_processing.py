@@ -213,6 +213,13 @@ def test_a_document_is_processed_by_one_process_only(queued) -> None:
             with lock:
                 runs.append((name, document_id))
             time.sleep(0.05)
+            # As a real run does before freeing its lease; a document still marked
+            # processing would be waiting again, for the other processor to claim
+            with engine.begin() as connection:
+                connection.execute(
+                    text("UPDATE documents SET status = 'completed' WHERE id = :id"),
+                    {"id": document_id},
+                )
 
         return process
 

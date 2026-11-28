@@ -153,15 +153,20 @@ def test_api_timestamps_carry_a_utc_offset(session: Session) -> None:
 
 def test_a_naive_timestamp_is_stored_as_utc_whatever_the_session_zone(session: Session) -> None:
     user = _create_user(session)
-    session.connection().execute(text("SET TIME ZONE 'Asia/Kolkata'"))
-    try:
-        user.last_login_at = datetime(2026, 1, 2, 10, 30)  # noqa: DTZ001 - naive on purpose
-        session.add(user)
-        session.commit()
-        session.refresh(user)
-        assert user.last_login_at == datetime(2026, 1, 2, 10, 30, tzinfo=UTC)
-    finally:
-        session.connection().execute(text("RESET TIME ZONE"))
+    # SET LOCAL: the zone ends with this transaction, so it can't reach a pooled
+    # connection another test uses
+    connection = session.connection()
+    connection.execute(text("SET LOCAL TIME ZONE 'Asia/Kolkata'"))
+    user.last_login_at = datetime(2026, 1, 2, 10, 30)  # noqa: DTZ001 - naive on purpose
+    session.add(user)
+    session.flush()
+
+    stored = connection.execute(
+        text("SELECT last_login_at FROM users WHERE id = :id"), {"id": user.id}
+    ).scalar_one()
+    session.rollback()
+
+    assert stored == datetime(2026, 1, 2, 10, 30, tzinfo=UTC)
 
 
 def test_revoke_all_rejects_access_tokens_immediately(session: Session) -> None:

@@ -50,6 +50,9 @@ jobs:
       - run: .venv/bin/basedpyright backend
       - run: ../.venv/bin/python -m pytest -q tests
         working-directory: backend
+        env:
+          # Database sessions off UTC: a naive-time bug only shows when they are
+          PGTZ: Asia/Kolkata
       - run: .venv/bin/pip-audit -r requirements.txt
 
   frontend:
