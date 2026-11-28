@@ -68,6 +68,8 @@ def test_password_change_signs_out_other_sessions_but_keeps_this_one(session: Se
     )
 
     assert response.status_code == 200
+    # A cookie session gets its new tokens as cookies only
+    assert response.json()["access_token"] is None
     assert browser.get(f"{API}/users/me").status_code == 200
     assert other_device.get(f"{API}/users/me").status_code == 401
     relogin = TestClient(app).post(
@@ -78,6 +80,62 @@ def test_password_change_signs_out_other_sessions_but_keeps_this_one(session: Se
     replay = TestClient(app)
     replay.cookies.set(settings.REFRESH_TOKEN_COOKIE_NAME, stolen_refresh or "")
     assert replay.post(f"{API}/auth/refresh").status_code == 401
+
+
+def _bearer_sign_in() -> dict[str, str]:
+    response = TestClient(app).post(
+        f"{API}/login/access-token", data={"username": "owner@example.com", "password": PASSWORD}
+    )
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def _bearer_write(path: str, bearer: dict[str, str], body: dict[str, str], method: str = "POST") -> Any:
+    # The CSRF middleware also checks bearer writes, so a script reads the cookie first
+    client = TestClient(app)
+    client.get(f"{API}/users/me", headers=bearer)
+    csrf = {"X-CSRF-Token": client.cookies.get(settings.CSRF_COOKIE_NAME) or ""}
+    return client.request(method, f"{API}{path}", json=body, headers=bearer | csrf)
+
+
+def _me_status(bearer: dict[str, str]) -> int:
+    # A fresh client: no cookies, the header alone authenticates
+    return TestClient(app).get(f"{API}/users/me", headers=bearer).status_code
+
+
+def test_bearer_clients_get_a_new_access_token_after_credential_changes(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(
+        "app.api.routes.user.send_email_change_code", lambda *, code, **_: sent.append(code)
+    )
+    monkeypatch.setattr("app.api.routes.user.send_security_notice", lambda **_: None)
+    _create_user(session)
+    old = _bearer_sign_in()
+
+    changed = _bearer_write(
+        "/users/me/password",
+        old,
+        {"current_password": PASSWORD, "new_password": "another-secure-password"},
+        method="PATCH",
+    )
+
+    assert changed.status_code == 200
+    assert "refresh_token" not in changed.json()
+    renewed = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+    assert (_me_status(old), _me_status(renewed)) == (401, 200)
+
+    _bearer_write(
+        "/users/me/email-change",
+        renewed,
+        {"new_email": "new@example.com", "password": "another-secure-password"},
+    )
+    confirmed = _bearer_write("/users/me/email-change/confirm", renewed, {"code": sent[-1]})
+
+    assert confirmed.status_code == 200
+    assert confirmed.json()["email"] == "new@example.com"
+    latest = {"Authorization": f"Bearer {confirmed.json()['access_token']}"}
+    assert (_me_status(renewed), _me_status(latest)) == (401, 200)
 
 
 def test_revoke_all_rejects_access_tokens_immediately(session: Session) -> None:

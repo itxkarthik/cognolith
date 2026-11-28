@@ -358,6 +358,16 @@ class Token(SQLModel):
     token_type: str = "bearer"
 
 
+class PasswordUpdated(Message):
+    # Only for a bearer client: the change ended its old token. Cookies carry it otherwise.
+    access_token: str | None = None
+
+
+class EmailChangeConfirmed(UserMe):
+    # Only for a bearer client: the change ended its old token. Cookies carry it otherwise.
+    access_token: str | None = None
+
+
 class TokenPayload(SQLModel):
     sub: str | None = None
     jti: str | None = None
