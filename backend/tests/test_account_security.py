@@ -127,6 +127,21 @@ def test_revoke_token_also_revokes_the_session_refresh_token(session: Session) -
     assert db_token.revoked is True
 
 
+@pytest.mark.parametrize("path", ["/auth/logout", "/auth/revoke-token"])
+def test_signing_out_blacklists_the_access_token(session: Session, path: str) -> None:
+    _create_user(session)
+    browser, csrf_token = _sign_in()
+    access_token = browser.cookies.get(settings.ACCESS_TOKEN_COOKIE_NAME)
+    assert access_token
+    bearer = {"Authorization": f"Bearer {access_token}"}
+    jti = security.decode_access_token(access_token)["jti"]
+
+    assert browser.post(f"{API}{path}", headers={"X-CSRF-Token": csrf_token}).status_code == 200
+
+    assert session.exec(select(TokenBlacklist).where(TokenBlacklist.jti == jti)).one()
+    assert TestClient(app).get(f"{API}/users/me", headers=bearer).status_code == 401
+
+
 @pytest.mark.parametrize(
     "token",
     [

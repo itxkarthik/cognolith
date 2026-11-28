@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.csrf import generate_csrf_token, get_csrf_token, set_csrf_cookie
 from app.core.exceptions import AppError
 from app.core.rate_limit import hit_login_email_limit, limiter
-from app.models.user import Message, Token, TokenPayload, User, UserPublic
+from app.models.user import Message, Token, User, UserPublic
 from app.schemas.error import ErrorCode, StandardErrorResponse
 from app.services import auth_service
 
@@ -203,23 +203,8 @@ def refresh_access_token(
 def logout(
     response: Response, session: SessionDep, token: TokenDep, current_user: CurrentUser
 ) -> Message:
-    """
-    Logout: blacklist the current access token and revoke all refresh tokens
-    for the user.
-    """
-    # Decode the current access token to get jti + expiry
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-        token_data = TokenPayload(**payload)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid token")
-
-    # Use auth_service to revoke tokens
-    if token_data.jti:
-        expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        auth_service.revoke_access_token(session=session, jti=token_data.jti, expires_at=expires_at)
-
-    # Revoke all refresh tokens for this user
+    """Blacklist the current access token and revoke all the user's refresh tokens."""
+    _blacklist_access_token(session, _access_token_payload(token))
     auth_service.revoke_all_user_tokens(
         session=session, user_id=_authenticated_user_id(current_user)
     )
@@ -275,28 +260,10 @@ def revoke_current_token(
     body: RevokeTokenRequest = RevokeTokenRequest(),
 ) -> Message:
     """
-    Explicitly revoke the current access token.
-
-    Used for security-conscious logout or when revoking a specific token
-    while keeping other sessions active.
-
-    Args:
-            body: Optional reason for audit logging (not stored, just for audit trail)
-
-    Returns:
-            Success message
+    Sign out this session only: blacklist its access token and revoke its refresh
+    token family, leaving the user's other sessions signed in.
     """
-    # Decode token to get jti + expiry
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-        token_data = TokenPayload(**payload)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid token")
-
-    # Revoke the access token
-    if token_data.jti:
-        expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
-        auth_service.revoke_access_token(session=session, jti=token_data.jti, expires_at=expires_at)
+    _blacklist_access_token(session, _access_token_payload(token))
 
     # The session's refresh token must die too, or it could mint new access tokens
     refresh_token = request.cookies.get(settings.REFRESH_TOKEN_COOKIE_NAME)
@@ -324,24 +291,29 @@ def revoke_all_user_tokens_endpoint(
     response: Response, session: SessionDep, current_user: CurrentUser
 ) -> Message:
     """
-    Revoke ALL tokens for the current user (logout from all devices).
-
-    Used for:
-    - Security incident response
-    - Account password change
-    - User explicitly requesting logout everywhere
-
-    All existing sessions become invalid immediately.
-    User must login again.
-
-    Returns:
-            Success message
+    Sign out everywhere: every refresh token is revoked and every access token
+    issued so far is rejected.
     """
-    # Refresh tokens are revoked and every access token issued so far is rejected
     auth_service.end_all_sessions(session=session, user=current_user)
     clear_auth_cookies(response)
 
     return Message(message="All tokens revoked successfully")
+
+
+def _access_token_payload(token: str) -> dict[str, Any]:
+    # CurrentUser has validated this token; decoding fails only if it expired since
+    try:
+        return security.decode_access_token(token)
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=400, detail="Invalid token")
+
+
+def _blacklist_access_token(session: SessionDep, payload: dict[str, Any]) -> None:
+    jti = payload.get("jti")
+    if jti:
+        auth_service.revoke_access_token(
+            session=session, jti=jti, expires_at=datetime.fromtimestamp(payload["exp"], tz=UTC)
+        )
 
 
 def _authenticated_user_id(current_user: User) -> int:
@@ -362,26 +334,8 @@ def _authenticated_user_id(current_user: User) -> int:
 def get_token_info_endpoint(
     session: SessionDep, token: TokenDep, current_user: CurrentUser
 ) -> TokenInfoResponse:
-    """
-    Get information about the current access token.
-
-    Useful for debugging token lifecycle and checking token status.
-
-    Returns:
-            TokenInfoResponse with:
-            - user_id: User ID from token
-            - jti: JWT ID for revocation tracking
-            - expires_at: Token expiration timestamp
-            - is_blacklisted: Whether token has been revoked
-            - is_expired: Whether token has expired
-            - issued_at: Token issue timestamp
-    """
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid token")
-
-    # Get token info
+    """Describe the current access token: its user, ID, issue and expiry times, and revocation."""
+    payload = _access_token_payload(token)
     token_info = auth_service.get_token_info(session=session, token_payload=payload)
 
     return TokenInfoResponse(

@@ -59,6 +59,11 @@ def create_access_token(
     return encoded_jwt
 
 
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Raise jwt.InvalidTokenError for a forged, malformed or expired token."""
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+
+
 def generate_refresh_token() -> str:
     """Generate a cryptographically secure refresh token."""
     return secrets.token_urlsafe(64)

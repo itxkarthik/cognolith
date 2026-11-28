@@ -264,16 +264,12 @@ def stream_message_endpoint(
     body: ChatMessageCreate,
 ) -> StreamingResponse:
     """
-    Stream chat response using Server-Sent Events (SSE).
+    Stream the reply as Server-Sent Events, each `event: <name>` with a JSON `data` line.
 
-    Response format:
-    - Each chunk: `data: <text>\n\n`
-    - Completion marker: `data: [DONE]\n\n`
-
-    Client should:
-    1. Connect to this endpoint
-    2. Parse SSE events
-    3. Stop when receiving `[DONE]` marker
+    Events: `generation_started`, `retrieval_complete`, `token` (a `delta` of text),
+    `answer_reset` (discard the text so far), `sources`, then one of `completed`,
+    `cancelled` or `error`, which ends the stream. Comment lines keep the
+    connection alive.
     """
     if current_user.id is None:
         raise ValueError("Authenticated user has no id")
