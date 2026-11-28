@@ -1,10 +1,12 @@
 """A streamed reply keeps its database work off the event loop (issue #25)."""
 
 import asyncio
+import gc
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -78,6 +80,20 @@ def slow_database() -> Iterator[None]:
     event.remove(engine, "before_cursor_execute", stall)
 
 
+@contextmanager
+def _no_garbage_collection() -> Generator[None]:
+    """
+    A full collection pauses every thread, the loop's too, for as long as the heap
+    takes (over 200 ms late in the suite): noise for a test timing the loop.
+    """
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
+
+
 def _reply(session: Session, chat_session_id: int) -> ChatMessages:
     session.expire_all()
     return session.exec(
@@ -106,16 +122,18 @@ async def test_a_slow_database_does_not_stall_the_event_loop(chat: tuple[int, in
             gaps.append(now - last)
             last = now
 
-    beating = asyncio.create_task(heartbeat())
-    events = await _collect(
-        stream_new_reply(user_id=user_id, session_id=chat_session_id, content="Question")
-    )
-    done = True
-    await beating
+    with _no_garbage_collection():
+        beating = asyncio.create_task(heartbeat())
+        events = await _collect(
+            stream_new_reply(user_id=user_id, session_id=chat_session_id, content="Question")
+        )
+        done = True
+        await beating
 
     assert events[-1].startswith("event: completed")
-    # Each statement stalls 50 ms; on the loop, other streams would wait that long
-    assert max(gaps) < 0.04
+    # Each statement stalls at least 50 ms, so one run on the loop pauses it that long.
+    # Anything shorter is scheduling noise (GC, the GIL) on a busy machine.
+    assert max(gaps) < 0.05, f"the loop paused {max(gaps) * 1000:.0f} ms"
 
 
 @pytest.mark.asyncio

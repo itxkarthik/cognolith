@@ -1,7 +1,6 @@
 from collections.abc import Generator
 from typing import Annotated
 
-import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
@@ -80,8 +79,7 @@ def get_current_user(request: Request, session: SessionDep, token: TokenDep) -> 
         _validate_csrf(request)
 
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-        token_data = TokenPayload(**payload)
+        token_data = TokenPayload(**security.decode_access_token(token))
     except (InvalidTokenError, ValidationError):
         raise _unauthorized("Could not validate credentials")
     # Check if the token has been blacklisted (logout / revocation)

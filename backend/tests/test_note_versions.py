@@ -1,9 +1,8 @@
-from datetime import UTC, datetime
 
 from sqlmodel import Session, col, func, select
 
 from app import crud
-from app.models.note import Notes
+from app.models.note import Notes, NoteVersions
 from app.models.user import User, UserCreate
 from app.schemas.note import NoteCreate, NoteUpdate
 from app.services import note_service
@@ -22,17 +21,24 @@ def _note_id(note: Notes) -> int:
 
 
 def _snapshot_count(session: Session) -> int:
-    return session.exec(
-        select(func.count()).select_from(Notes).where(col(Notes.is_deleted).is_(True))
-    ).one()
+    return session.exec(select(func.count()).select_from(NoteVersions)).one()
+
+
+def _versions(session: Session, note: Notes) -> list[NoteVersions]:
+    return list(
+        session.exec(
+            select(NoteVersions)
+            .where(col(NoteVersions.note_id) == _note_id(note))
+            .order_by(col(NoteVersions.version), col(NoteVersions.id))
+        ).all()
+    )
 
 
 def _age_latest_snapshot(session: Session, note: Notes) -> None:
-    assert note.previous_version_id is not None
-    snapshot = session.get(Notes, note.previous_version_id)
-    assert snapshot is not None
-    snapshot.created_at = datetime.now(UTC) - note_service.NOTE_VERSION_INTERVAL * 2
-    session.add(snapshot)
+    # Every version so far is older than the interval, so the next edit snapshots again
+    for version in _versions(session, note):
+        version.created_at -= note_service.NOTE_VERSION_INTERVAL * 2
+        session.add(version)
     session.commit()
 
 
@@ -52,6 +58,10 @@ def test_rapid_autosaves_create_one_snapshot(session: Session) -> None:
 
     assert _snapshot_count(session) == 1
     assert note.version == 2
+    # The version holds the note as it was before the edits, and no note row was added
+    [version] = _versions(session, note)
+    assert (version.version, version.title, version.content) == (1, "Draft", "one")
+    assert session.exec(select(func.count()).select_from(Notes)).one() == 1
 
 
 def test_snapshot_is_taken_again_after_the_interval(session: Session) -> None:
@@ -102,3 +112,21 @@ def test_version_history_is_pruned_to_the_retention_limit(session: Session, monk
         _age_latest_snapshot(session, note)
 
     assert _snapshot_count(session) == 2
+    # The newest are kept
+    assert [version.content for version in _versions(session, note)] == ["v2", "v3"]
+
+
+def test_deleting_a_note_for_good_removes_its_versions(session: Session) -> None:
+    user = _user(session)
+    note = note_service.create_note(
+        session=session, current_user=user, payload=NoteCreate(title="Draft", content="one")
+    )
+    note_service.update_note(
+        session=session, current_user=user, note_id=_note_id(note), payload=NoteUpdate(content="two")
+    )
+    assert _snapshot_count(session) == 1
+
+    session.delete(note)
+    session.commit()
+
+    assert _snapshot_count(session) == 0

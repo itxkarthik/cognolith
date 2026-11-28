@@ -18,8 +18,10 @@ from app.core.security import get_password_hash, verify_password
 from app.models.backup import DriveConnectionStatus
 from app.models.document import Document
 from app.models.user import (
+    EmailChangeConfirmed,
     LlmProvider,
     Message,
+    PasswordUpdated,
     Token,
     UpdatePassword,
     User,
@@ -160,7 +162,7 @@ def update_user_me(*, session: SessionDep, user_in: UserUpdateMe, current_user: 
 
 @router.patch(
     path="/me/password",
-    response_model=Message,
+    response_model=PasswordUpdated,
     responses={
         400: {
             "model": StandardErrorResponse,
@@ -193,14 +195,20 @@ def update_password_me(
         )
     current_user.hashed_password = get_password_hash(body.new_password)
     auth_service.end_all_sessions(session=session, user=current_user)
-    _start_fresh_session(request=request, response=response, session=session, user=current_user)
-    return Message(message="Password updated successfully")
+    access_token = _start_fresh_session(
+        request=request, response=response, session=session, user=current_user
+    )
+    return PasswordUpdated(message="Password updated successfully", access_token=access_token)
 
 
 def _start_fresh_session(
     *, request: Request, response: Response, session: SessionDep, user: User
-) -> None:
-    """Issue a new token pair for the caller after end_all_sessions."""
+) -> str | None:
+    """
+    Issue a new token pair for the caller after end_all_sessions. Returns the access
+    token for a bearer client, which can't read it from the cookies; the refresh
+    token stays cookie-only, as at login.
+    """
     token_pair = auth_service.create_token_pair(session=session, user=user)
     set_auth_cookies(
         response,
@@ -208,6 +216,7 @@ def _start_fresh_session(
         token_pair.refresh_token,
         csrf_token=request.cookies.get(settings.CSRF_COOKIE_NAME),
     )
+    return None if request.state.auth_via_cookie else token_pair.access_token
 
 
 @router.get(
@@ -569,7 +578,7 @@ def change_email(
 
 @router.post(
     path="/me/email-change/confirm",
-    response_model=UserMe,
+    response_model=EmailChangeConfirmed,
     responses={
         400: {"model": StandardErrorResponse, "description": "Invalid code"},
         409: {"model": StandardErrorResponse, "description": "Email already in use"},
@@ -600,7 +609,9 @@ def confirm_email_change(
         # Another account claimed the address between the check and the commit
         session.rollback()
         raise _email_taken_error() from exc
-    _start_fresh_session(request=request, response=response, session=session, user=current_user)
+    access_token = _start_fresh_session(
+        request=request, response=response, session=session, user=current_user
+    )
     _notify(
         recipient=previous_email,
         subject=f"Your {settings.PROJECT_NAME} email address was changed",
@@ -608,7 +619,7 @@ def confirm_email_change(
         recipient_name=current_user.full_name,
     )
     session.refresh(current_user)
-    return current_user
+    return EmailChangeConfirmed.model_validate(current_user, update={"access_token": access_token})
 
 
 @router.post(

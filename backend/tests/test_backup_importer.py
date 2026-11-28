@@ -28,7 +28,7 @@ def _write_archive(
     owner_id: UUID,
     records: dict[str, list[dict[str, Any]]] | None = None,
     app_version: str = "0.1.0",
-    schema_version: int = 1,
+    schema_version: int = 2,
     extra_entries: list[tuple[str, bytes, int | None]] | None = None,
     manifest_updates: dict[str, Any] | None = None,
 ) -> Path:
@@ -103,7 +103,7 @@ def test_preview_returns_only_safe_metadata(
 
     preview = importer.preview(archive, expected_workspace_owner_id=owner_id)
 
-    assert preview.schema_version == 1
+    assert preview.schema_version == 2
     assert preview.app_version == "0.1.0"
     assert preview.archive_size_bytes == archive.stat().st_size
     assert preview.item_counts == {name: 0 for name in RECORD_FILENAMES}
@@ -135,7 +135,7 @@ def test_preview_rejects_archive_identity_mismatch(
         expected_workspace_owner_id=owner_id,
         expected_archive_backup_id=archive_backup_id,
     )
-    assert preview.schema_version == 1
+    assert preview.schema_version == 2
 
 
 @pytest.mark.parametrize(
@@ -231,7 +231,7 @@ def test_preview_rejects_non_zip_signature(
 @pytest.mark.parametrize(
     ("keyword", "value"),
     [
-        ("schema_version", 2),
+        ("schema_version", 3),
         ("app_version", "99.0.0"),
         ("owner_id", str(uuid4())),
     ],

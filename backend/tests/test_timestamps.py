@@ -14,11 +14,6 @@ from app.schemas.note import NoteCreate, NoteUpdate
 from app.services import note_service
 
 
-def _as_utc(value: datetime) -> datetime:
-    # timestamp columns come back naive; they hold UTC wall-clock time
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
 def test_note_edit_time_is_stored_in_utc(session: Session) -> None:
     user = crud.create_user(
         session=session,
@@ -40,7 +35,7 @@ def test_note_edit_time_is_stored_in_utc(session: Session) -> None:
 
     assert stored is not None
     # A local-time write would be off by the server's UTC offset (hours, not seconds)
-    assert abs(_as_utc(stored.last_edited_at) - datetime.now(UTC)) < timedelta(minutes=1)
+    assert abs(stored.last_edited_at - datetime.now(UTC)) < timedelta(minutes=1)
 
 
 @pytest.mark.parametrize(

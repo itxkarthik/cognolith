@@ -1,3 +1,4 @@
+import logging
 from typing import cast
 
 import pytest
@@ -12,6 +13,7 @@ from sqlmodel import SQLModel
 from app.ai.vectorstore import stored_embedding_dimensions
 from app.core.config import settings
 from app.core.database import engine
+from app.core.migrations import upgrade_database
 
 PORTABLE_ID_TABLES = {
     "users",
@@ -35,13 +37,22 @@ BACKUP_TABLES = {
 def _alembic_config() -> Config:
     config = Config("alembic.ini")
     config.set_main_option("script_location", "alembic")
+    config.attributes["configure_logger"] = False
     return config
 
 
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0016_multi_process_coordination"
+    assert script.get_current_head() == "0018_timezone_aware_timestamps"
+    assert (
+        script.get_revision("0018_timezone_aware_timestamps").down_revision
+        == "0017_note_versions_table"
+    )
+    assert (
+        script.get_revision("0017_note_versions_table").down_revision
+        == "0016_multi_process_coordination"
+    )
     assert (
         script.get_revision("0016_multi_process_coordination").down_revision
         == "0015_full_text_search_vectors"
@@ -586,3 +597,160 @@ def _insert_chunk_at(connection: Connection, document_id: int, chunk_index: int)
         ),
         {"document_id": document_id, "chunk_index": chunk_index},
     )
+
+
+def test_note_versions_migration_moves_snapshot_rows_out_of_notes() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0016_multi_process_coordination")
+    with engine.begin() as connection:
+        _insert_user(connection, "versions@example.com")
+        user_id = connection.execute(text("SELECT id FROM users")).scalar_one()
+        # live -> v2 -> v1; a user-deleted note with one version; a plain deleted note
+        oldest = _insert_note_row(connection, user_id, "live v1", 1, None, snapshot=True)
+        newer = _insert_note_row(connection, user_id, "live v2", 2, oldest, snapshot=True)
+        live = _insert_note_row(connection, user_id, "live", 3, newer, snapshot=False)
+        trashed_version = _insert_note_row(connection, user_id, "gone v1", 1, None, snapshot=True)
+        trashed = _insert_note_row(connection, user_id, "gone", 2, trashed_version, snapshot=True)
+        deleted = _insert_note_row(connection, user_id, "deleted", 1, None, snapshot=True)
+
+    command.upgrade(config, "head")
+
+    with engine.begin() as connection:
+        assert "previous_version_id" not in _column_names(connection, "notes")
+        assert set(connection.execute(text("SELECT id FROM notes")).scalars()) == {
+            live,
+            trashed,
+            deleted,
+        }
+        assert _note_versions(connection) == [
+            (live, 1, "live v1"),
+            (live, 2, "live v2"),
+            (trashed, 1, "gone v1"),
+        ]
+
+    command.downgrade(config, "0016_multi_process_coordination")
+    with engine.begin() as connection:
+        chain = connection.execute(
+            text(
+                """
+                SELECT newer.title, newer.version, older.title, older.version,
+                       older.previous_version_id, older.is_deleted AND older.is_archived
+                FROM notes AS note
+                JOIN notes AS newer ON newer.id = note.previous_version_id
+                JOIN notes AS older ON older.id = newer.previous_version_id
+                WHERE note.id = :live
+                """
+            ),
+            {"live": live},
+        ).one()
+        assert tuple(chain) == ("live v2", 2, "live v1", 1, None, True)
+        assert connection.execute(text("SELECT count(*) FROM notes")).scalar_one() == 6
+
+    command.upgrade(config, "head")
+    with engine.begin() as connection:
+        assert len(_note_versions(connection)) == 3
+        connection.execute(text("DELETE FROM users"))
+
+
+def _insert_note_row(
+    connection: Connection,
+    user_id: int,
+    title: str,
+    version: int,
+    previous_version_id: int | None,
+    *,
+    snapshot: bool,
+) -> int:
+    return connection.execute(
+        text(
+            """
+            INSERT INTO notes (
+                created_at, updated_at, portable_id, user_id, title, content,
+                content_type, ai_generated, is_favorite, is_archived, is_pinned, version,
+                previous_version_id, is_public, is_locked, is_deleted, last_accessed_at,
+                last_edited_at
+            ) VALUES (
+                NOW(), NOW(), gen_random_uuid(), :user_id, :title, 'text', 'markdown',
+                false, false, :snapshot, false, :version, :previous_version_id, false,
+                false, :snapshot, NOW(), NOW()
+            ) RETURNING id
+            """
+        ),
+        {
+            "user_id": user_id,
+            "title": title,
+            "version": version,
+            "previous_version_id": previous_version_id,
+            "snapshot": snapshot,
+        },
+    ).scalar_one()
+
+
+def _note_versions(connection: Connection) -> list[tuple[int, int, str]]:
+    rows = connection.execute(
+        text("SELECT note_id, version, title FROM note_versions ORDER BY note_id, version")
+    )
+    return [(row.note_id, row.version, row.title) for row in rows]
+
+
+def test_migrating_in_process_leaves_the_app_logging_alone(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The app migrates at startup, after its modules have created their loggers
+    probe = logging.getLogger("app.migration_probe")
+    root = logging.getLogger()
+    root_state = (root.level, list(root.handlers))
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+    upgrade_database(engine)
+
+    assert not probe.disabled
+    assert (root.level, list(root.handlers)) == root_state
+    with caplog.at_level(logging.INFO, logger="app.migration_probe"):
+        probe.info("still logging")
+    assert "still logging" in caplog.text
+
+
+def test_timestamp_migration_keeps_each_stored_instant() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0017_note_versions_table")
+    with engine.begin() as connection:
+        _insert_user(connection, "timestamps@example.com")
+        # What the app stored: UTC wall time in a naive column
+        connection.execute(text("UPDATE users SET created_at = '2026-01-02 10:30:00'"))
+
+    command.upgrade(config, "head")
+
+    with engine.begin() as connection:
+        assert _naive_timestamp_columns(connection) == set()
+        connection.execute(text("SET LOCAL TIME ZONE 'Asia/Kolkata'"))
+        assert connection.execute(
+            text("SELECT created_at = TIMESTAMPTZ '2026-01-02 10:30:00+00' FROM users")
+        ).scalar_one()
+
+    command.downgrade(config, "0017_note_versions_table")
+    with engine.begin() as connection:
+        assert "users.created_at" in _naive_timestamp_columns(connection)
+        assert str(
+            connection.execute(text("SELECT created_at FROM users")).scalar_one()
+        ) == "2026-01-02 10:30:00"
+        connection.execute(text("DELETE FROM users"))
+    command.upgrade(config, "head")
+
+
+def _naive_timestamp_columns(connection: Connection) -> set[str]:
+    rows = connection.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'"
+        )
+    )
+    return {f"{row.table_name}.{row.column_name}" for row in rows}

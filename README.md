@@ -156,7 +156,9 @@ Configure Google OAuth:
 
 Keep the Fernet key stable and secret. Losing or rotating it without a migration prevents Cognolith from decrypting existing Google refresh tokens. Restart the backend after changing OAuth configuration.
 
-Each snapshot includes note content and hierarchy, tags and note links, note templates, original uploaded documents and their metadata, chat sessions and messages, and workspace preferences. It excludes passwords, sessions, verification codes, Google credentials, backup history, logs, Ollama models, and derived data such as embeddings, document chunks, extracted previews, summaries, and chat diagnostics. Derived document content is rebuilt after restore.
+Each snapshot includes note content, hierarchy and version history, tags and note links, note templates, original uploaded documents and their metadata, chat sessions and messages, and workspace preferences. It excludes passwords, sessions, verification codes, Google credentials, backup history, logs, Ollama models, and derived data such as embeddings, document chunks, extracted previews, summaries, and chat diagnostics. Derived document content is rebuilt after restore.
+
+Backups made before version 2 of the archive format still restore: the note versions they stored as hidden notes become version history.
 
 After Drive is connected, Cognolith schedules a backup every 24 hours. A backend that was offline catches up after startup; opening backup settings also starts an overdue backup. Users can start a manual backup at any time when no backup or restore is active. Normal retention keeps the newest five completed snapshots. A restore first creates an additional safety snapshot of the current workspace.
 
@@ -179,6 +181,8 @@ Alembic is the authoritative schema manager. The backend applies pending migrati
 ```bash
 docker compose exec db pg_dump -U postgres knowledge_assistant > knowledge_assistant-backup.sql
 ```
+
+Migration `0018_timezone_aware_timestamps` converts every timestamp column to `timestamptz`, which rewrites the tables that have one and locks each while it runs. On a large database, expect startup to take longer for that one upgrade.
 
 Inspect and apply migrations manually when needed:
 
@@ -406,7 +410,7 @@ The frontend's `/api/v1` rewrite streams replies as they arrive; its `proxyTimeo
 
 Deployment notes:
 
-- Chat generation claims, cancel requests and the document processing queue are kept in PostgreSQL, so `BACKEND_WORKERS` can be raised above 1, or the backend run as several replicas. Either way rate limits need `REDIS_URL`, since in-memory counters are per process. The backend refuses to start with several workers and no reachable Redis; it cannot tell that it has replicas, so set `REDIS_URL` for those yourself. Several workers also need a fixed `SECRET_KEY`, so every worker accepts the same sign-ins. The chat WebSocket endpoint (not used by the web app) relays only between clients connected to the same process.
+- Chat generation claims, cancel requests and the document processing queue are kept in PostgreSQL, so `BACKEND_WORKERS` can be raised above 1, or the backend run as several replicas. Either way rate limits need `REDIS_URL`, since in-memory counters are per process. The backend refuses to start with several workers and no reachable Redis; it cannot tell that it has replicas, so set `REDIS_URL` for those yourself. Several workers also need a fixed `SECRET_KEY`, so every worker accepts the same sign-ins.
 - The Compose network uses the fixed subnet `172.30.0.0/24` so the backend can trust the frontend's forwarded client IP. Recreate the stack with `down` and `up -d` after upgrading from a release without it.
 - If another reverse proxy (nginx, Caddy) sits in front of the frontend or the backend, add its address to `FORWARDED_ALLOW_IPS`, or every user shares one rate-limit bucket.
 - Use `scripts.reindex_embeddings` when changing to an embedding model with a different vector size; the backend refuses to start until the sizes match.

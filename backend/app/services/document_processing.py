@@ -266,7 +266,7 @@ class DocumentProcessor:
                     UPDATE documents AS d SET
                         status = 'failed',
                         processing_error = :error,
-                        processing_completed_at = timezone('utc', now())
+                        processing_completed_at = now()
                     WHERE {_CLAIMABLE} AND d.processing_attempts >= :max_attempts
                     RETURNING d.id, d.processing_attempts
                     """

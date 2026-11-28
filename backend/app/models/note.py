@@ -20,6 +20,7 @@ from sqlmodel import (
 
 from .chat import TimestampMixin
 from .portable import PortableIdMixin
+from .utc_datetime import UTCDateTime
 
 if TYPE_CHECKING:
     from .chat import ChatSession
@@ -83,7 +84,9 @@ class NoteTagRelations(SQLModel, table=True):
     tag_id: int = Field(
         foreign_key="note_tags.id", ondelete="CASCADE", primary_key=True, index=True
     )
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
 
 class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
@@ -148,19 +151,20 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     revision: int = Field(default=1, sa_column_kwargs={"server_default": "1"})
     # Sent by a client that may repeat a create (an offline replay); unique per user
     client_request_id: str | None = Field(default=None, max_length=64)
-    previous_version_id: int | None = Field(
-        default=None, foreign_key="notes.id", ondelete="SET NULL"
-    )
     is_public: bool = Field(default=False)
     is_locked: bool = Field(default=False)
     is_deleted: bool = Field(default=False)
     locked_by: int | None = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
-    locked_at: datetime | None = Field(default=None)
+    locked_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     word_count: int | None = Field(default=None)
     char_count: int | None = Field(default=None)
     read_time_minutes: int | None = Field(default=None)
-    last_accessed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    last_edited_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    last_accessed_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
+    last_edited_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     user: "User" = Relationship(
@@ -190,12 +194,6 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
             "foreign_keys": "[Notes.parent_note_id]",
         },
     )
-    previous_version: Optional["Notes"] | None = Relationship(
-        sa_relationship_kwargs={
-            "remote_side": "[Notes.id]",
-            "foreign_keys": "[Notes.previous_version_id]",
-        }
-    )
     locked_by_user: Optional["User"] | None = Relationship(
         sa_relationship_kwargs={"foreign_keys": "[Notes.locked_by]"}
     )
@@ -208,6 +206,23 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     target_links: list["NoteLinks"] = Relationship(
         back_populates="target_note",
         sa_relationship_kwargs={"foreign_keys": "[NoteLinks.target_note_id]"},
+    )
+
+
+class NoteVersions(SQLModel, table=True):
+    """An earlier title and content of a note, kept for its version history."""
+
+    __tablename__: ClassVar[str] = "note_versions"  # pyright: ignore[reportIncompatibleVariableOverride]
+    __table_args__ = (Index("ix_note_versions_note_version", "note_id", "version"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    note_id: int = Field(foreign_key="notes.id", ondelete="CASCADE", nullable=False)
+    # The note's version number while it had this title and content; rises per note
+    version: int = Field(nullable=False)
+    title: str = Field(nullable=False, max_length=500)
+    content: str = Field(nullable=False)
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
     )
 
 
@@ -226,7 +241,9 @@ class NoteTags(PortableIdMixin, SQLModel, table=True):
     name: str = Field(nullable=False, max_length=100)
     color: str | None = Field(default=None, max_length=20)
     description: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     user: "User" = Relationship(back_populates="tags")
@@ -277,8 +294,10 @@ class NoteCollaborators(SQLModel, table=True):
     note_id: int | None = Field(foreign_key="notes.id", ondelete="CASCADE", nullable=False)
     user_id: int | None = Field(foreign_key="users.id", ondelete="CASCADE", nullable=False)
     permission: NoteCollaboratorsPermission = Field(default=NoteCollaboratorsPermission.view)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    accepted_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
+    accepted_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
 
     # Relationships
     note: Notes = Relationship(back_populates="collaborators")
@@ -307,7 +326,9 @@ class NoteLinks(PortableIdMixin, SQLModel, table=True):
     target_note_id: int | None = Field(foreign_key="notes.id", ondelete="CASCADE", nullable=False)
     link_type: NoteLinkType = Field(default=NoteLinkType.related)
     description: str | None = Field(default=None)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     source_note: Notes = Relationship(

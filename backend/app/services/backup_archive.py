@@ -33,8 +33,8 @@ class ArchiveSizeExceededError(BackupArchiveError):
     """The completed archive exceeds its configured size limit."""
 
 
-class BackupManifestV1(BaseModel):
-    schema_version: Literal[1]
+class BackupManifest(BaseModel):
+    schema_version: Literal[1, 2]
     backup_id: UUID
     owner_id: UUID
     created_at: datetime
@@ -46,7 +46,7 @@ class BackupManifestV1(BaseModel):
 
 class BackupExportResult(BaseModel):
     path: Path
-    manifest: BackupManifestV1
+    manifest: BackupManifest
     archive_checksum: str
     archive_size: int
 

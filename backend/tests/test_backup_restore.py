@@ -37,13 +37,14 @@ from app.models.note import (
     NoteTagRelations,
     NoteTags,
     NoteTemplates,
+    NoteVersions,
 )
 from app.models.user import User, UserSettings
 from app.schemas.backup import BackupPreview, RestoreResult
-from app.services.backup_archive import BackupExportResult, BackupManifestV1
+from app.services.backup_archive import BackupExportResult, BackupManifest
 from app.services.backup_coordinator import BackupCoordinator, BackupPreconditionError
 from app.services.backup_exporter import RECORD_FILENAMES
-from app.services.backup_importer import BackupImporter, BackupRestoreFailed
+from app.services.backup_importer import BackupImporter, BackupRestoreFailed, UnsafeBackupArchive
 from app.services.backup_store import BackupObjectMetadata, StoredBackup
 from app.services.google_drive_oauth import derive_drive_owner_id
 
@@ -171,7 +172,6 @@ def _restore_records() -> tuple[dict[str, list[dict[str, Any]]], dict[str, UUID]
                 "linked_chat_session_id": None,
                 "parent_note_id": None,
                 "version": 1,
-                "previous_version_id": None,
                 "is_public": False,
                 "is_deleted": False,
                 "last_edited_at": _timestamp(),
@@ -195,11 +195,19 @@ def _restore_records() -> tuple[dict[str, list[dict[str, Any]]], dict[str, UUID]
                 "linked_chat_session_id": str(identifiers["chat"]),
                 "parent_note_id": str(identifiers["parent_note"]),
                 "version": 2,
-                "previous_version_id": str(identifiers["parent_note"]),
                 "is_public": False,
                 "is_deleted": False,
                 "last_edited_at": _timestamp(),
             },
+        ],
+        "note_versions": [
+            {
+                "note_id": str(identifiers["note"]),
+                "version": 1,
+                "title": "Restored note v1",
+                "content": "older content",
+                "created_at": _timestamp(),
+            }
         ],
         "note_tag_relations": [
             {
@@ -259,18 +267,24 @@ def _restore_records() -> tuple[dict[str, list[dict[str, Any]]], dict[str, UUID]
 
 
 def _write_restore_archive(
-    path: Path, owner_id: UUID, records: dict[str, list[dict[str, Any]]]
+    path: Path,
+    owner_id: UUID,
+    records: dict[str, list[dict[str, Any]]],
+    *,
+    schema_version: int = 2,
 ) -> Path:
     document = records["documents"][0]
     document_name = (
         f"files/documents/{document['id']}/{document['file_name']}"
     )
+    # v1 archives have no note_versions file
+    record_filenames = {name: RECORD_FILENAMES[name] for name in records}
     payloads = {
-        RECORD_FILENAMES[name]: _json_bytes(value) for name, value in records.items()
+        record_filenames[name]: _json_bytes(value) for name, value in records.items()
     }
     payloads[document_name] = b"restored document"
     manifest = {
-        "schema_version": 1,
+        "schema_version": schema_version,
         "backup_id": str(uuid4()),
         "owner_id": str(owner_id),
         "created_at": _timestamp(),
@@ -279,7 +293,7 @@ def _write_restore_archive(
         "checksums": {
             name: hashlib.sha256(payload).hexdigest() for name, payload in payloads.items()
         },
-        "record_filenames": RECORD_FILENAMES,
+        "record_filenames": record_filenames,
     }
     with ZipFile(path, "w", ZIP_DEFLATED) as archive:
         for name, payload in payloads.items():
@@ -534,7 +548,12 @@ def test_restore_replaces_workspace_and_remaps_relationships(
     settings = session.get(UserSettings, user.id)
 
     assert restored_note.parent_note_id == parent_note.id
-    assert restored_note.previous_version_id == parent_note.id
+    assert [
+        (version.version, version.title, version.content)
+        for version in session.exec(
+            select(NoteVersions).where(NoteVersions.note_id == restored_note.id)
+        ).all()
+    ] == [(1, "Restored note v1", "older content")]
     assert restored_note.folder_id == restored_folder.id
     assert restored_note.linked_document_id == restored_document.id
     assert restored_note.linked_chat_session_id == restored_chat.id
@@ -565,6 +584,94 @@ def test_restore_replaces_workspace_and_remaps_relationships(
     assert not list(restore_workspace["temp_root"].glob("restore-*"))
 
 
+def test_restore_of_a_v1_archive_turns_snapshot_notes_into_versions(
+    session: Session, restore_workspace: dict[str, Any], tmp_path: Path
+) -> None:
+    user: User = restore_workspace["user"]
+    assert user.id is not None
+    records, identifiers = _restore_records()
+    del records["note_versions"]
+    [parent, note] = records["notes"]
+    snapshot_id, trashed_id = uuid4(), uuid4()
+    # v1 kept the older version as a deleted, archived note the live one points to
+    snapshot = {
+        **note,
+        "id": str(snapshot_id),
+        "title": "Restored note v1",
+        "content": "older content",
+        "version": 1,
+        "is_archived": True,
+        "is_deleted": True,
+        "previous_version_id": None,
+    }
+    # A note the user deleted has the same flags but heads no chain: it stays a note
+    trashed = {**parent, "id": str(trashed_id), "is_archived": True, "is_deleted": True}
+    parent["previous_version_id"] = None
+    note["previous_version_id"] = str(snapshot_id)
+    trashed["previous_version_id"] = None
+    records["notes"] = [parent, note, snapshot, trashed]
+    archive = _write_restore_archive(
+        tmp_path / "restore-v1.zip",
+        restore_workspace["archive_owner_id"],
+        records,
+        schema_version=1,
+    )
+
+    _importer(session, restore_workspace).restore(
+        archive,
+        user,
+        expected_workspace_owner_id=restore_workspace["archive_owner_id"],
+        operation=_pending_restore_operation(session, user.id),
+        completed_at=datetime(2026, 7, 24, 14, 0, tzinfo=UTC),
+    )
+
+    notes = {
+        note.portable_id: note
+        for note in session.exec(select(Notes).where(Notes.user_id == user.id)).all()
+    }
+    assert set(notes) == {identifiers["parent_note"], identifiers["note"], trashed_id}
+    assert notes[trashed_id].is_deleted
+    versions = session.exec(select(NoteVersions)).all()
+    assert [(version.note_id, version.version, version.title) for version in versions] == [
+        (notes[identifiers["note"]].id, 1, "Restored note v1")
+    ]
+
+
+@pytest.mark.parametrize("damage", ["missing field", "missing target", "cycle", "v2 field"])
+def test_preview_rejects_a_malformed_version_chain(
+    session: Session, restore_workspace: dict[str, Any], tmp_path: Path, damage: str
+) -> None:
+    records, _ = _restore_records()
+    [parent, note] = records["notes"]
+    schema_version = 1
+    del records["note_versions"]
+    parent["previous_version_id"] = None
+    note["previous_version_id"] = None
+    if damage == "missing field":
+        del parent["previous_version_id"]
+    elif damage == "missing target":
+        note["previous_version_id"] = str(uuid4())
+    elif damage == "cycle":
+        parent["previous_version_id"] = note["id"]
+        note["previous_version_id"] = parent["id"]
+    else:
+        # v2 has no version chain on notes
+        records, _ = _restore_records()
+        records["notes"][0]["previous_version_id"] = None
+        schema_version = 2
+    archive = _write_restore_archive(
+        tmp_path / "damaged.zip",
+        restore_workspace["archive_owner_id"],
+        records,
+        schema_version=schema_version,
+    )
+
+    with pytest.raises(UnsafeBackupArchive):
+        _importer(session, restore_workspace).preview(
+            archive, expected_workspace_owner_id=restore_workspace["archive_owner_id"]
+        )
+
+
 def test_restore_success_cannot_leave_operation_stale_pending(
     session: Session, restore_workspace: dict[str, Any]
 ) -> None:
@@ -589,7 +696,7 @@ def test_restore_success_cannot_leave_operation_stale_pending(
         assert persisted.status == BackupStatus.completed
         assert persisted.completed_at == completed_at
         assert persisted.failure_message is None
-        assert persisted.schema_version == 1
+        assert persisted.schema_version == 2
         assert persisted.archive_size_bytes == restore_workspace["archive"].stat().st_size
         assert persisted.item_counts == {
             "folders": 2,
@@ -598,6 +705,7 @@ def test_restore_success_cannot_leave_operation_stale_pending(
             "chat_sessions": 1,
             "chat_messages": 1,
             "notes": 2,
+            "note_versions": 1,
             "note_tag_relations": 1,
             "links": 1,
             "templates": 1,
@@ -1327,7 +1435,7 @@ class CoordinatorExporter:
         if self.fail:
             raise RuntimeError("injected safety backup failure")
         destination.write_bytes(b"cognolith safety backup archive")
-        manifest = BackupManifestV1(
+        manifest = BackupManifest(
             schema_version=1,
             backup_id=backup_id or uuid4(),
             owner_id=user.portable_id,

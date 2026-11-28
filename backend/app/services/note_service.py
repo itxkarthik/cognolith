@@ -3,14 +3,22 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, func, update
+from sqlalchemy import ColumnElement, delete, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from sqlmodel import Session, col, or_, select
 
 from app.core.exceptions import ConflictError
 from app.models.document import Document
-from app.models.note import NoteFolders, NoteLinks, NoteLinkType, Notes, NoteTagRelations, NoteTags
+from app.models.note import (
+    NoteFolders,
+    NoteLinks,
+    NoteLinkType,
+    Notes,
+    NoteTagRelations,
+    NoteTags,
+    NoteVersions,
+)
 from app.models.user import User
 from app.schemas.note import FolderCreate, FolderUpdate, NoteCreate, NoteUpdate, TagCreate
 from app.utils.sanitization import strip_all_html
@@ -254,8 +262,7 @@ def update_note(
     )
 
     if _should_snapshot(session=session, note=note, update_data=update_data):
-        snapshot = _create_version_snapshot(session=session, note=note)
-        note.previous_version_id = snapshot.id
+        _create_version_snapshot(session=session, note=note)
         note.version = (note.version or 1) + 1
 
     for field_name, value in update_data.items():
@@ -862,39 +869,25 @@ def _validate_document_access(*, session: Session, user_id: int, document_id: in
         raise HTTPException(status_code=404, detail="Linked document not found")
 
 
-def _create_version_snapshot(*, session: Session, note: Notes) -> Notes:
-    snapshot = Notes(
-        user_id=note.user_id,
-        folder_id=note.folder_id,
-        title=note.title,
-        content=note.content,
-        content_type=note.content_type,
-        content_preview=note.content_preview,
-        summary=note.summary,
-        keywords=list(note.keywords or []),
-        ai_generated=note.ai_generated,
-        is_favorite=note.is_favorite,
-        is_archived=True,
-        is_pinned=note.is_pinned,
-        color=note.color,
-        emoji=note.emoji,
-        linked_document_id=note.linked_document_id,
-        linked_chat_session_id=note.linked_chat_session_id,
-        parent_note_id=note.parent_note_id,
-        version=note.version,
-        previous_version_id=note.previous_version_id,
-        is_public=note.is_public,
-        is_locked=note.is_locked,
-        is_deleted=True,
-        locked_by=note.locked_by,
-        locked_at=note.locked_at,
-        word_count=note.word_count,
-        char_count=note.char_count,
-        read_time_minutes=note.read_time_minutes,
+def _create_version_snapshot(*, session: Session, note: Notes) -> None:
+    session.add(
+        NoteVersions(
+            note_id=_require_persisted_id(note.id, "Note"),
+            version=note.version,
+            title=note.title,
+            content=note.content,
+        )
     )
-    session.add(snapshot)
     session.flush()
-    return snapshot
+
+
+def _latest_version(*, session: Session, note_id: int) -> NoteVersions | None:
+    return session.exec(
+        select(NoteVersions)
+        .where(col(NoteVersions.note_id) == note_id)
+        .order_by(col(NoteVersions.version).desc(), col(NoteVersions.id).desc())
+        .limit(1)
+    ).first()
 
 
 def _should_snapshot(*, session: Session, note: Notes, update_data: dict[str, object]) -> bool:
@@ -905,45 +898,27 @@ def _should_snapshot(*, session: Session, note: Notes, update_data: dict[str, ob
     )
     if not changed:
         return False
-    if note.previous_version_id is None:
+    previous = _latest_version(session=session, note_id=_require_persisted_id(note.id, "Note"))
+    if previous is None:
         return True
-    previous = session.get(Notes, note.previous_version_id)
-    if previous is None or previous.created_at is None:
-        return True
-    created_at = previous.created_at
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
-    return datetime.now(UTC) - created_at >= NOTE_VERSION_INTERVAL
+    return datetime.now(UTC) - previous.created_at >= NOTE_VERSION_INTERVAL
 
 
 def _prune_version_history(*, session: Session, note: Notes) -> None:
-    """Drop snapshots beyond the retention limit from the end of the version chain."""
-    kept = 0
-    current: Notes = note
-    while current.previous_version_id is not None:
-        previous = session.get(Notes, current.previous_version_id)
-        if previous is None:
-            return
-        if kept == NOTE_VERSION_RETENTION:
-            current.previous_version_id = None
-            session.add(current)
-            session.flush()
-            _delete_version_chain(session=session, snapshot=previous)
-            return
-        kept += 1
-        current = previous
-
-
-def _delete_version_chain(*, session: Session, snapshot: Notes) -> None:
-    current: Notes | None = snapshot
-    while current is not None:
-        older_id = current.previous_version_id
-        # Only snapshots (archived + deleted copies) are removed, never live notes
-        if not (current.is_deleted and current.is_archived):
-            return
-        session.delete(current)
-        session.flush()
-        current = session.get(Notes, older_id) if older_id is not None else None
+    """Drop the note's versions beyond the retention limit, oldest first."""
+    note_id = _require_persisted_id(note.id, "Note")
+    kept = (
+        select(NoteVersions.id)
+        .where(col(NoteVersions.note_id) == note_id)
+        .order_by(col(NoteVersions.version).desc(), col(NoteVersions.id).desc())
+        .limit(NOTE_VERSION_RETENTION)
+    )
+    session.exec(
+        delete(NoteVersions).where(
+            col(NoteVersions.note_id) == note_id, col(NoteVersions.id).not_in(kept)
+        )
+    )
+    session.flush()
 
 
 def _require_persisted_id(value: int | None, entity_name: str) -> int:

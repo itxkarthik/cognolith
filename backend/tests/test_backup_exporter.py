@@ -20,6 +20,7 @@ from app.models.note import (
     NoteTagRelations,
     NoteTags,
     NoteTemplates,
+    NoteVersions,
 )
 from app.models.user import User, UserSettings
 from app.services import backup_archive
@@ -87,7 +88,6 @@ def populated_workspace(session: Session, tmp_path: Path) -> tuple[User, Path]:
     assert historical_note.id is not None
     assert tag.id is not None
 
-    note.previous_version_id = historical_note.id
     link = NoteLinks(source_note_id=note.id, target_note_id=historical_note.id)
     relation = NoteTagRelations(note_id=note.id, tag_id=tag.id)
     template = NoteTemplates(
@@ -247,40 +247,43 @@ def test_export_includes_only_soft_deleted_notes_needed_by_live_links(
     assert str(unrelated_deleted_note.portable_id) not in exported_ids
 
 
-def test_export_includes_complete_deleted_note_version_chain(
+def test_export_includes_versions_of_exported_notes_only(
     populated_workspace: tuple[User, Path],
     exporter: BackupExporter,
     session: Session,
     tmp_path: Path,
 ) -> None:
     user, upload_root = populated_workspace
-    oldest = Notes(user_id=user.id, title="Oldest", content="v1", is_deleted=True)
-    previous = Notes(user_id=user.id, title="Previous deleted", content="v2", is_deleted=True)
-    session.add_all([oldest, previous])
-    session.commit()
-    previous.previous_version_id = oldest.id
     current = session.exec(
         select(Notes).where(Notes.user_id == user.id, Notes.title == "Current")
     ).one()
-    current.previous_version_id = previous.id
-    session.add_all([current, previous])
+    deleted = Notes(user_id=user.id, title="Deleted", content="gone", is_deleted=True)
+    session.add(deleted)
+    session.flush()
+    assert current.id is not None and deleted.id is not None
+    session.add_all(
+        [
+            NoteVersions(note_id=current.id, version=2, title="Current v2", content="two"),
+            NoteVersions(note_id=current.id, version=1, title="Current v1", content="one"),
+            NoteVersions(note_id=deleted.id, version=1, title="Deleted v1", content="old"),
+        ]
+    )
     session.commit()
 
-    result = exporter.export(user, tmp_path / "version-chain.zip")
+    result = exporter.export(user, tmp_path / "versions.zip")
 
     with ZipFile(result.path) as archive:
-        exported_ids = {record["id"] for record in json.loads(archive.read("notes.json"))}
-    assert {
-        str(current.portable_id),
-        str(previous.portable_id),
-        str(oldest.portable_id),
-    } <= exported_ids
+        versions = json.loads(archive.read("note_versions.json"))
+    assert [(record["note_id"], record["version"], record["title"]) for record in versions] == [
+        (str(current.portable_id), 1, "Current v1"),
+        (str(current.portable_id), 2, "Current v2"),
+    ]
     preview = BackupImporter(
         session=session,
         upload_root=upload_root,
         supported_app_versions={exporter.app_version},
     ).preview(result.path, expected_workspace_owner_id=user.portable_id)
-    assert preview.item_counts["notes"] == len(exported_ids)
+    assert (preview.schema_version, preview.item_counts["note_versions"]) == (2, 2)
 
 
 def test_export_includes_deleted_ancestor_chain_for_exported_folder(

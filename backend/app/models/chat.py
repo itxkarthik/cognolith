@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlmodel import Column, Field, Index, Relationship, SQLModel, String
 
 from .portable import PortableIdMixin
+from .utc_datetime import UTCDateTime
 
 if TYPE_CHECKING:
     from .note import Notes
@@ -17,8 +18,11 @@ if TYPE_CHECKING:
 
 
 class TimestampMixin(SQLModel):
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
     updated_at: datetime = Field(
+        sa_type=UTCDateTime,
         default_factory=lambda: datetime.now(UTC),
         sa_column_kwargs={"onupdate": lambda: datetime.now(UTC)},
     )
@@ -41,7 +45,9 @@ class ChatSession(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     description: str | None = Field(default=None)
     is_archived: bool = Field(default=False)
     is_pinned: bool = Field(default=False)
-    last_message_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    last_message_at: datetime = Field(
+        sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
+    )
 
     # Relationships
     user: "User" = Relationship(back_populates="chat_sessions")
@@ -104,8 +110,8 @@ class ChatMessages(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     )
     generation_error: str | None = Field(default=None)
     generation_metadata: dict | None = Field(default=None, sa_column=Column(JSONB))
-    generation_started_at: datetime | None = Field(default=None)
-    generation_completed_at: datetime | None = Field(default=None)
+    generation_started_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
+    generation_completed_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     # Relationships
     session: ChatSession = Relationship(back_populates="messages")
 

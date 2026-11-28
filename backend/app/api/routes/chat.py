@@ -1,23 +1,13 @@
-import json
 import logging
 from collections.abc import AsyncGenerator
-from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
-import jwt
-from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from jwt.exceptions import InvalidTokenError
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlmodel import Session, select
+from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser, SessionDep
-from app.core import security
-from app.core.config import settings
-from app.core.database import engine
-from app.core.websocket import manager
 from app.models.chat import ChatGenerationStatus, ChatMessages, ChatRole, ChatSession
-from app.models.user import TokenBlacklist, TokenPayload, User
 from app.schemas.chat import (
     ChatCreate,
     ChatMessageCreate,
@@ -75,83 +65,6 @@ class ChatSessionListResponse(BaseModel):
 class ConvertChatToNoteRequest(BaseModel):
     title: str | None = Field(default=None, max_length=500)
     folder_id: int | None = None
-
-
-class WebSocketChatMessage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal["message"]
-    content: str = Field(min_length=1, max_length=settings.WEBSOCKET_MAX_CONTENT_LENGTH)
-
-    @field_validator("content")
-    @classmethod
-    def normalize_content(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Message content cannot be empty")
-        return normalized
-
-
-def _is_allowed_websocket_origin(origin: str | None) -> bool:
-    if not origin:
-        return False
-    normalized = origin.rstrip("/")
-    return normalized in settings.all_cors_origins
-
-
-def _parse_websocket_message(data: str) -> WebSocketChatMessage:
-    if len(data.encode("utf-8")) > settings.WEBSOCKET_MAX_MESSAGE_SIZE:
-        raise ValueError("WebSocket message is too large")
-    return WebSocketChatMessage.model_validate_json(data)
-
-
-async def _authenticate_websocket(websocket: WebSocket, session_id: int) -> int | None:
-    if not _is_allowed_websocket_origin(websocket.headers.get("origin")):
-        await websocket.close(code=4403, reason="Origin not allowed")
-        return None
-
-    token = websocket.cookies.get(settings.ACCESS_TOKEN_COOKIE_NAME)
-    if not token:
-        await websocket.close(code=4401, reason="Authentication required")
-        return None
-
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[security.ALGORITHM])
-        token_data = TokenPayload(**payload)
-        user_id = int(token_data.sub) if token_data.sub else None
-    except (InvalidTokenError, ValueError, TypeError):
-        await websocket.close(code=4401, reason="Invalid authentication")
-        return None
-
-    if user_id is None:
-        await websocket.close(code=4401, reason="Invalid authentication")
-        return None
-
-    with Session(engine) as session:
-        if (
-            token_data.jti
-            and session.exec(
-                select(TokenBlacklist).where(TokenBlacklist.jti == token_data.jti)
-            ).first()
-        ):
-            await websocket.close(code=4401, reason="Authentication revoked")
-            return None
-
-        user = session.get(User, user_id)
-        if user is not None and token_data.ver != user.token_version:
-            await websocket.close(code=4401, reason="Authentication revoked")
-            return None
-        chat_session = session.exec(
-            select(ChatSession).where(
-                ChatSession.id == session_id,
-                ChatSession.user_id == user_id,
-            )
-        ).first()
-        if not user or not user.is_active or not user.is_verified or not chat_session:
-            await websocket.close(code=4403, reason="Access denied")
-            return None
-
-    return user_id
 
 
 def _to_chat_message_response(message: ChatMessages) -> ChatMessageResponse:
@@ -351,16 +264,12 @@ def stream_message_endpoint(
     body: ChatMessageCreate,
 ) -> StreamingResponse:
     """
-    Stream chat response using Server-Sent Events (SSE).
+    Stream the reply as Server-Sent Events, each `event: <name>` with a JSON `data` line.
 
-    Response format:
-    - Each chunk: `data: <text>\n\n`
-    - Completion marker: `data: [DONE]\n\n`
-
-    Client should:
-    1. Connect to this endpoint
-    2. Parse SSE events
-    3. Stop when receiving `[DONE]` marker
+    Events: `generation_started`, `retrieval_complete`, `token` (a `delta` of text),
+    `answer_reset` (discard the text so far), `sources`, then one of `completed`,
+    `cancelled` or `error`, which ends the stream. Comment lines keep the
+    connection alive.
     """
     if current_user.id is None:
         raise ValueError("Authenticated user has no id")
@@ -435,66 +344,3 @@ def convert_chat_to_note_endpoint(
         folder_id=body.folder_id,
     )
     return _to_note_response(note)
-
-
-@router.websocket("/sessions/{session_id}/ws")
-async def websocket_endpoint(
-    websocket: WebSocket,
-    session_id: int,
-) -> None:
-    user_id = await _authenticate_websocket(websocket, session_id)
-    if user_id is None:
-        return
-
-    await manager.connect(websocket, session_id, user_id)
-
-    try:
-        # Send connection confirmation
-        await manager.send_to_user(
-            session_id,
-            user_id,
-            {
-                "type": "connection",
-                "status": "connected",
-                "session_id": session_id,
-                "user_count": manager.get_session_user_count(session_id),
-            },
-        )
-
-        # Listen for incoming messages
-        while True:
-            data = await websocket.receive_text()
-            message_data = _parse_websocket_message(data)
-
-            # Broadcast message to session
-            await manager.broadcast_to_session(
-                session_id,
-                {
-                    "type": "message",
-                    "content": message_data.content,
-                    "sender_id": user_id,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                },
-            )
-
-    except WebSocketDisconnect:
-        manager.disconnect(session_id, user_id)
-        logger.info(f"WebSocket disconnected: session={session_id}, user={user_id}")
-
-        # Notify other users in session
-        if manager.has_active_connections(session_id):
-            await manager.broadcast_to_session(
-                session_id,
-                {
-                    "type": "user_left",
-                    "user_id": user_id,
-                    "user_count": manager.get_session_user_count(session_id),
-                },
-            )
-
-    except (ValueError, json.JSONDecodeError):
-        await websocket.close(code=1008, reason="Invalid message")
-        manager.disconnect(session_id, user_id)
-    except Exception:
-        logger.exception("WebSocket error in session %s", session_id)
-        manager.disconnect(session_id, user_id)

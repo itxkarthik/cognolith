@@ -144,7 +144,7 @@ def refresh_access_token_from_refresh(
             crud.revoke_refresh_token_family(session=session, family_id=db_token.family_id)
         raise ValueError("Invalid or expired refresh token")
 
-    if _as_utc(db_token.expires_at) <= now or not user.is_active:
+    if db_token.expires_at <= now or not user.is_active:
         session.rollback()
         raise ValueError("Invalid or expired refresh token")
 
@@ -155,14 +155,10 @@ def refresh_access_token_from_refresh(
     return create_token_pair(session=session, user=user, family_id=db_token.family_id)
 
 
-def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
 def _within_reuse_grace(revoked_at: datetime | None, now: datetime) -> bool:
     if revoked_at is None:
         return False
-    return now - _as_utc(revoked_at) < timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
+    return now - revoked_at < timedelta(seconds=REFRESH_REUSE_GRACE_SECONDS)
 
 
 def revoke_access_token(

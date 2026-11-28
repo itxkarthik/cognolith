@@ -138,8 +138,7 @@ class TestTokenCreation:
 
         assert db_token is not None
         now = datetime.now(UTC)
-        expires_at = db_token.expires_at.replace(tzinfo=UTC)
-        time_until_exp = (expires_at - now).total_seconds()
+        time_until_exp = (db_token.expires_at - now).total_seconds()
 
         # Should be approximately 7 days (allow 5 min drift)
         expected_seconds = 7 * 24 * 60 * 60
@@ -355,8 +354,7 @@ class TestTokenExpiration:
 
         assert db_token is not None
         now = datetime.now(UTC)
-        expires_at = db_token.expires_at.replace(tzinfo=UTC)
-        ttl_seconds = (expires_at - now).total_seconds()
+        ttl_seconds = (db_token.expires_at - now).total_seconds()
 
         # Should be 7 days (604800 seconds), allow 5 min drift
         expected = 7 * 24 * 60 * 60

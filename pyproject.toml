@@ -62,6 +62,16 @@ known-first-party = ["app"]
 "__init__.py" = ["F401"]  # Imported but unused
 "tests/*.py" = ["F401", "F811"]  # Allow test fixtures
 
+[tool.pytest.ini_options]
+# A bare `pytest` runs what CI runs: testpaths from the repo root; from backend/
+# (where testpaths doesn't apply) the walk skips runtime data, finding only tests/
+testpaths = ["backend/tests"]
+norecursedirs = [
+    # pytest's defaults, which this setting replaces
+    "*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}",
+    "__pycache__", "uploads", "backup-temp", "logs",
+]
+
 [tool.basedpyright]
 include = ["backend"]
 exclude = ["backend/alembic"]
