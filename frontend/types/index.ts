@@ -237,6 +237,8 @@ export interface DocumentResponse {
 	user_id: number;
 	title: string;
 	file_name: string;
+	// The web page a clipped document came from
+	source_url?: string | null;
 	file_path: string;
 	file_size: number;
 	file_type: string;

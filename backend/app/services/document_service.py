@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
+import io
 import logging
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +17,7 @@ from threading import Event
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import delete, func, update
 from sqlmodel import Session, col, or_, select
+from starlette.datastructures import Headers
 
 from app.ai.chunking import chunking_preferences
 from app.ai.document_summary import generate_document_summary
@@ -25,6 +29,7 @@ from app.core.exceptions import AIServiceUnavailableError
 from app.models.document import Document, DocumentChunks, DocumentEmbeddingStatus
 from app.models.user import User
 from app.schemas.document import DocumentUpdate
+from app.services import web_clipper
 from app.services.document_processing import (
     ProcessingStoppedError,
     StopRequest,
@@ -32,6 +37,7 @@ from app.services.document_processing import (
 )
 from app.utils.file_processing import extract_text_from_file
 from app.utils.file_validation import validate_upload_file
+from app.utils.sanitization import sanitize_plain_text
 from app.utils.search import contains_ignoring_case
 from app.utils.sync_async import run_coroutine_sync
 from app.utils.text_processing import clean_text, create_content_preview, split_text_into_chunks
@@ -115,8 +121,50 @@ async def upload_and_process_document(
     return document
 
 
+async def create_document_from_url(
+    *,
+    current_user: User,
+    url: str,
+    title: str | None = None,
+    tags: list[str] | None = None,
+    language: str = "en",
+) -> Document:
+    """Fetch a web page and save its readable text as a Markdown document."""
+    if current_user.id is None:
+        raise HTTPException(status_code=400, detail="Invalid user context")
+    page = await web_clipper.clip(url)
+    # Tags stripped; the escaping bleach adds is undone, as the title is shown as text
+    page_title = html.unescape(sanitize_plain_text(page.title)) or "Web page"
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", page_title).strip("-.")[:80] or "page"
+    upload = UploadFile(
+        file=io.BytesIO(page.markdown.encode("utf-8")),
+        filename=f"{stem}.md",
+        headers=Headers({"content-type": "text/markdown"}),
+    )
+    await _validate_and_prepare(upload)
+    document = await asyncio.to_thread(
+        _store_upload,
+        user_id=current_user.id,
+        file=upload,
+        title=title or page_title,
+        tags=tags or [],
+        language=language,
+        source_url=page.url,
+    )
+    if document.id is None:
+        raise HTTPException(status_code=500, detail="Failed to save document")
+    document_processor.schedule(user_id=current_user.id, document_id=document.id)
+    return document
+
+
 def _store_upload(
-    *, user_id: int, file: UploadFile, title: str | None, tags: list[str], language: str
+    *,
+    user_id: int,
+    file: UploadFile,
+    title: str | None,
+    tags: list[str],
+    language: str,
+    source_url: str | None = None,
 ) -> Document:
     """In a worker thread, with its own session: save the file, then its document row."""
     saved_path = _save_upload(file)
@@ -126,6 +174,7 @@ def _store_upload(
             title=title or file.filename or "Untitled",
             file_name=file.filename or Path(saved_path).name,
             file_path=saved_path,
+            source_url=source_url,
             file_size=Path(saved_path).stat().st_size,
             file_type=Path(saved_path).suffix.lower(),
             mime_type=file.content_type or "application/octet-stream",

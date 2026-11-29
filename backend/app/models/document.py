@@ -48,6 +48,8 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     title: str = Field(nullable=False, max_length=255)
     file_name: str = Field(nullable=False, max_length=255)
     file_path: str = Field(nullable=False)
+    # The page a clipped document was fetched from
+    source_url: str | None = Field(default=None, max_length=2048)
     file_size: int = Field(nullable=False)
     file_type: str = Field(nullable=False, max_length=255, index=True)
     mime_type: str = Field(nullable=False, max_length=255)

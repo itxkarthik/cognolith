@@ -65,6 +65,12 @@ export async function uploadDocument(
 	return response.data;
 }
 
+// The server fetches the page; it refuses private and local addresses
+export async function createDocumentFromUrl(url: string): Promise<DocumentResponse> {
+	const response = await apiClient.post<DocumentResponse>("/documents/from-url", { url });
+	return response.data;
+}
+
 export async function regenerateDocumentSummary(
 	id: number
 ): Promise<DocumentResponse> {

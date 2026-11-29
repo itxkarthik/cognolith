@@ -76,6 +76,11 @@ export function DocumentViewer({
           <div className="border border-border bg-muted p-3">
             <p className="text-xs text-muted-foreground">File Name</p>
             <p className="mt-1 line-clamp-1 text-sm text-foreground">{document.file_name}</p>
+            {document.source_url ? (
+              <a href={document.source_url} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 line-clamp-1 text-xs text-muted-foreground underline">
+                {document.source_url}
+              </a>
+            ) : null}
           </div>
           <div className="border border-border bg-muted p-3">
             <p className="text-xs text-muted-foreground">Size</p>

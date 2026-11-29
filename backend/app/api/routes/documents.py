@@ -1,17 +1,20 @@
 from typing import Any
 
-from fastapi import APIRouter, File, Form, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, Response, UploadFile
 
 from app.api.deps import CurrentUser, SessionDep
+from app.core.rate_limit import limiter
 from app.models.user import Message
 from app.schemas.document import (
     DocumentContentResponse,
+    DocumentFromUrl,
     DocumentList,
     DocumentResponse,
     DocumentUpdate,
 )
 from app.schemas.error import StandardErrorResponse
 from app.services.document_service import (
+    create_document_from_url,
     get_document_by_id,
     list_documents,
     regenerate_document_summary,
@@ -60,6 +63,37 @@ async def upload_document(
     if document.status == "processing":
         response.status_code = 202
     return document
+
+
+@router.post(
+    path="/from-url",
+    response_model=DocumentResponse,
+    status_code=202,
+    responses={
+        400: {"model": StandardErrorResponse, "description": "Not a public http(s) address"},
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        413: {"model": StandardErrorResponse, "description": "The page is too large"},
+        415: {"model": StandardErrorResponse, "description": "Not a web page or text"},
+        422: {"model": StandardErrorResponse, "description": "No readable text on the page"},
+        502: {"model": StandardErrorResponse, "description": "The page could not be fetched"},
+        504: {"model": StandardErrorResponse, "description": "The page took too long"},
+    },
+)
+@limiter.limit("10/minute")  # type: ignore[misc]
+async def create_document_from_url_endpoint(
+    request: Request,  # noqa: ARG001 - read by the rate limiter
+    *,
+    current_user: CurrentUser,
+    body: DocumentFromUrl,
+) -> Any:
+    """Save a web page's readable text as a document; processing then runs as for uploads."""
+    return await create_document_from_url(
+        current_user=current_user,
+        url=body.url,
+        title=body.title,
+        tags=[tag.strip() for tag in body.tags if tag.strip()],
+        language=body.language,
+    )
 
 
 @router.get(
