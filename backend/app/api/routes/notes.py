@@ -15,6 +15,9 @@ from app.schemas.note import (
     NoteList,
     NoteResponse,
     NoteUpdate,
+    NoteVersionResponse,
+    NoteVersionRestore,
+    NoteVersionSummary,
     TagCreate,
     TagResponse,
 )
@@ -28,10 +31,14 @@ from app.services.note_service import (
     get_full_user_graph,
     get_note_by_id,
     get_note_graph,
+    get_note_version,
     list_folders,
+    list_note_versions,
     list_notes,
     list_tags,
     rebuild_wiki_links,
+    restore_note_version,
+    save_note_version,
     soft_delete_note,
     update_folder,
     update_note,
@@ -185,6 +192,75 @@ def update_note_endpoint(
     *, session: SessionDep, current_user: CurrentUser, note_id: int, body: NoteUpdate
 ) -> Any:
     note = update_note(session=session, current_user=current_user, note_id=note_id, payload=body)
+    return _to_note_response(note)
+
+
+_VERSION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Note or version not found"},
+    500: {"model": StandardErrorResponse, "description": "Internal server error"},
+}
+
+
+@router.get(
+    path="/{note_id}/versions",
+    response_model=list[NoteVersionSummary],
+    responses=_VERSION_RESPONSES,
+)
+def read_note_versions(*, session: SessionDep, current_user: CurrentUser, note_id: int) -> Any:
+    """Earlier versions of the note, newest first."""
+    return list_note_versions(session=session, current_user=current_user, note_id=note_id)
+
+
+@router.post(
+    path="/{note_id}/versions",
+    response_model=NoteVersionSummary,
+    status_code=201,
+    responses=_VERSION_RESPONSES,
+)
+def save_note_version_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, note_id: int
+) -> Any:
+    """Keep the current text as a version; returns the newest one if it already matches."""
+    return save_note_version(session=session, current_user=current_user, note_id=note_id)
+
+
+@router.get(
+    path="/{note_id}/versions/{version}",
+    response_model=NoteVersionResponse,
+    responses=_VERSION_RESPONSES,
+)
+def read_note_version(
+    *, session: SessionDep, current_user: CurrentUser, note_id: int, version: int
+) -> Any:
+    return get_note_version(
+        session=session, current_user=current_user, note_id=note_id, version=version
+    )
+
+
+@router.post(
+    path="/{note_id}/versions/{version}/restore",
+    response_model=NoteResponse,
+    responses={
+        **_VERSION_RESPONSES,
+        409: {"model": StandardErrorResponse, "description": "The note changed since"},
+    },
+)
+def restore_note_version_endpoint(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    note_id: int,
+    version: int,
+    body: NoteVersionRestore,
+) -> Any:
+    note = restore_note_version(
+        session=session,
+        current_user=current_user,
+        note_id=note_id,
+        version=version,
+        expected_revision=body.expected_revision,
+    )
     return _to_note_response(note)
 
 

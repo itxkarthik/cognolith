@@ -171,6 +171,16 @@ export interface NoteResponse {
 	updated_at: string;
 }
 
+export interface NoteVersionSummary {
+	version: number;
+	title: string;
+	created_at: string;
+}
+
+export interface NoteVersion extends NoteVersionSummary {
+	content: string;
+}
+
 export interface NoteList {
 	data: NoteResponse[];
 	count: number;

@@ -8,6 +8,8 @@ import type {
 	NoteResponse,
 	NoteTag,
 	NoteUpdate,
+	NoteVersion,
+	NoteVersionSummary,
 	TagCreate,
 } from "@/types";
 
@@ -41,6 +43,32 @@ export async function updateNote(id: number, payload: NoteUpdate): Promise<NoteR
 
 export async function deleteNote(id: number): Promise<MessageResponse> {
 	const response = await apiClient.delete<MessageResponse>(`/notes/${id}`);
+	return response.data;
+}
+
+export async function listNoteVersions(id: number): Promise<NoteVersionSummary[]> {
+	const response = await apiClient.get<NoteVersionSummary[]>(`/notes/${id}/versions`);
+	return response.data;
+}
+
+export async function getNoteVersion(id: number, version: number): Promise<NoteVersion> {
+	const response = await apiClient.get<NoteVersion>(`/notes/${id}/versions/${version}`);
+	return response.data;
+}
+
+export async function saveNoteVersion(id: number): Promise<NoteVersionSummary> {
+	const response = await apiClient.post<NoteVersionSummary>(`/notes/${id}/versions`);
+	return response.data;
+}
+
+export async function restoreNoteVersion(
+	id: number,
+	version: number,
+	expectedRevision?: number,
+): Promise<NoteResponse> {
+	const response = await apiClient.post<NoteResponse>(`/notes/${id}/versions/${version}/restore`, {
+		expected_revision: expectedRevision,
+	});
 	return response.data;
 }
 

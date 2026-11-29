@@ -202,6 +202,23 @@ class NoteResponse(BaseModel):
     updated_at: datetime
 
 
+class NoteVersionSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int
+    title: str
+    created_at: datetime
+
+
+class NoteVersionResponse(NoteVersionSummary):
+    content: str
+
+
+class NoteVersionRestore(BaseModel):
+    # As in NoteUpdate: a different current revision is a 409 conflict
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
 class NoteList(BaseModel):
     data: list[NoteResponse]
     count: int

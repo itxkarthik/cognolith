@@ -24,6 +24,7 @@ export function useNotes() {
 	const saveNoteDraft = useNoteStore((state) => state.saveNoteDraft);
 	const resolveNoteConflict = useNoteStore((state) => state.resolveNoteConflict);
 	const restoreNoteConflict = useNoteStore((state) => state.restoreNoteConflict);
+	const restoreNoteVersion = useNoteStore((state) => state.restoreNoteVersion);
 	const deleteNoteById = useNoteStore((state) => state.deleteNoteById);
 	const fetchFolders = useNoteStore((state) => state.fetchFolders);
 	const fetchTags = useNoteStore((state) => state.fetchTags);
@@ -70,6 +71,7 @@ export function useNotes() {
 		saveNoteDraft,
 		resolveNoteConflict,
 		restoreNoteConflict,
+		restoreNoteVersion,
 		deleteNoteById,
 		fetchFolders,
 		fetchTags,

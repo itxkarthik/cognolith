@@ -2,6 +2,7 @@
 from sqlmodel import Session, col, func, select
 
 from app import crud
+from app.core.database import engine
 from app.models.note import Notes, NoteVersions
 from app.models.user import User, UserCreate
 from app.schemas.note import NoteCreate, NoteUpdate
@@ -130,3 +131,31 @@ def test_deleting_a_note_for_good_removes_its_versions(session: Session) -> None
     session.commit()
 
     assert _snapshot_count(session) == 0
+
+
+def test_a_save_snapshots_the_note_as_locked_not_as_read_earlier(session: Session) -> None:
+    user = _user(session)
+    note = note_service.create_note(
+        session=session, current_user=user, payload=NoteCreate(title="Draft", content="first")
+    )
+    note_id = _note_id(note)
+    assert note.content == "first"  # this session now holds the note as read here
+
+    # Another request saves in between and its snapshot ages past the interval
+    with Session(engine) as other:
+        other_user = other.get(User, user.id)
+        assert other_user is not None
+        note_service.update_note(
+            session=other, current_user=other_user, note_id=note_id, payload=NoteUpdate(content="second")
+        )
+        for version in other.exec(select(NoteVersions)).all():
+            version.created_at -= note_service.NOTE_VERSION_INTERVAL * 2
+            other.add(version)
+        other.commit()
+
+    note = note_service.update_note(
+        session=session, current_user=user, note_id=note_id, payload=NoteUpdate(content="third")
+    )
+
+    assert [(v.version, v.content) for v in _versions(session, note)] == [(1, "first"), (2, "second")]
+    assert note.version == 3

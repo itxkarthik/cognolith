@@ -4,9 +4,10 @@ import { ChevronDown, ChevronRight, Clock3, FileText, FolderOpen, Tags } from "l
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NoteEditor } from "@/components/features/notes/NoteEditor";
+import { NoteHistory } from "@/components/features/notes/NoteHistory";
 import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
 import { Separator } from "@/components/ui";
-import { listNotes } from "@/lib/api/notes";
+import { listNotes, saveNoteVersion } from "@/lib/api/notes";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
 import {
@@ -90,6 +91,7 @@ export default function NotesPage() {
     saveNoteDraft,
     resolveNoteConflict,
     restoreNoteConflict,
+    restoreNoteVersion,
     deleteNoteById,
     createFolder,
     createTag,
@@ -103,6 +105,7 @@ export default function NotesPage() {
 
   const [draftsByNoteId, setDraftsByNoteId] = useState<Record<number, DraftState>>({});
   const [isCreatingNote, setIsCreatingNote] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [fetchedVaultNotes, setFetchedVaultNotes] = useState<NoteResponse[]>([]);
   const [isVaultLoading, setIsVaultLoading] = useState(false);
   const requestedNoteIdRef = useRef<number | null>(null);
@@ -282,6 +285,25 @@ export default function NotesPage() {
       // A newer conflict or a failed save is shown by the banner or the save status
     }
   }, [draft, noteConflict, resolveNoteConflict]);
+
+  // Save what's typed first: a version then includes the last edits, and a pending
+  // autosave can't overwrite a restore afterwards
+  const handleSaveVersion = useCallback(async () => {
+    if (!selectedNote) return;
+    await saveDraft(draft);
+    await saveNoteVersion(selectedNote.id);
+  }, [draft, saveDraft, selectedNote]);
+
+  const handleRestoreVersion = useCallback(
+    async (version: number) => {
+      if (!selectedNote) return;
+      await saveDraft(draft);
+      const restored = await restoreNoteVersion(selectedNote.id, version);
+      setDraftsByNoteId((prev) => ({ ...prev, [restored.id]: draftFromNote(restored) }));
+    },
+    [draft, restoreNoteVersion, saveDraft, selectedNote]
+  );
+
   const selectedFolderName = useMemo(() => {
     if (filters.folderId === null) {
       return "All notes";
@@ -405,9 +427,21 @@ export default function NotesPage() {
               });
             }}
             onDelete={handleDeleteSelected}
+            onOpenHistory={() => setIsHistoryOpen(true)}
             isDeleting={isDeleting}
             className="min-h-0 border-0 xl:flex xl:h-full xl:flex-col"
           />
+          {selectedNote ? (
+            <NoteHistory
+              noteId={selectedNote.id}
+              title={draft.title}
+              content={draft.content}
+              open={isHistoryOpen}
+              onOpenChange={setIsHistoryOpen}
+              onSaveVersion={handleSaveVersion}
+              onRestore={handleRestoreVersion}
+            />
+          ) : null}
         </div>
 
         <aside className="min-h-0 border-t border-border bg-background xl:border-l xl:border-t-0">
