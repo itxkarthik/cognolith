@@ -116,7 +116,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 			const message =
 				error instanceof Error ? error.message : "Failed to upload document.";
 			set({ isUploading: false, error: message });
-			throw new Error(message);
+			// The original error, so callers can read its details (a duplicate's id)
+			throw error instanceof Error ? error : new Error(message);
 		}
 	},
 

@@ -18,6 +18,7 @@ from app.services.document_service import (
     get_document_by_id,
     list_documents,
     regenerate_document_summary,
+    reprocess_document,
     soft_delete_document,
     update_document_metadata,
     upload_and_process_document,
@@ -39,6 +40,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
             "description": "Validation error - invalid file or parameters",
         },
         401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        409: {"model": StandardErrorResponse, "description": "Already uploaded"},
         413: {"model": StandardErrorResponse, "description": "File too large"},
         500: {"model": StandardErrorResponse, "description": "Internal server error"},
     },
@@ -51,7 +53,9 @@ async def upload_document(
     title: str | None = Form(default=None),
     tags: str | None = Form(default=None),
     language: str = Form(default="en"),
+    allow_duplicate: bool = Form(default=False),
 ) -> Any:
+    """Upload a file; the same file already uploaded gets a 409 unless `allow_duplicate`."""
     parsed_tags = [tag.strip() for tag in tags.split(",") if tag.strip()] if tags else []
     document = await upload_and_process_document(
         current_user=current_user,
@@ -59,6 +63,7 @@ async def upload_document(
         title=title,
         tags=parsed_tags,
         language=language,
+        allow_duplicate=allow_duplicate,
     )
     if document.status == "processing":
         response.status_code = 202
@@ -211,6 +216,23 @@ def regenerate_document_summary_endpoint(
         current_user=current_user,
         document_id=document_id,
     )
+
+
+@router.post(
+    path="/{document_id}/reprocess",
+    response_model=DocumentResponse,
+    status_code=202,
+    responses={
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Document not found"},
+        409: {"model": StandardErrorResponse, "description": "Already processing, or file gone"},
+    },
+)
+def reprocess_document_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, document_id: int
+) -> Any:
+    """Extract and embed the document again; poll it until processing ends."""
+    return reprocess_document(session=session, current_user=current_user, document_id=document_id)
 
 
 @router.patch(

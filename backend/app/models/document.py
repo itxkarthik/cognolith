@@ -37,6 +37,7 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     __table_args__ = (
         Index("ix_document_user_created", "user_id", "created_at"),
         Index("ix_documents_user_status", "user_id", "status"),
+        Index("ix_documents_user_sha256", "user_id", "content_sha256"),
         Index("ix_document_tags", "tags", postgresql_using="gin"),
     )
     id: int | None = Field(default=None, primary_key=True)
@@ -50,6 +51,8 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     file_path: str = Field(nullable=False)
     # The page a clipped document was fetched from
     source_url: str | None = Field(default=None, max_length=2048)
+    # SHA-256 of the file, to spot the same file uploaded twice
+    content_sha256: str | None = Field(default=None, max_length=64)
     file_size: int = Field(nullable=False)
     file_type: str = Field(nullable=False, max_length=255, index=True)
     mime_type: str = Field(nullable=False, max_length=255)

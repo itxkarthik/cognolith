@@ -25,11 +25,13 @@ from app.ai.embeddings import generate_embeddings
 from app.ai.vectorstore import PgVectorStore
 from app.core.config import settings
 from app.core.database import engine
-from app.core.exceptions import AIServiceUnavailableError
+from app.core.exceptions import AIServiceUnavailableError, AppError, ConflictError
 from app.models.document import Document, DocumentChunks, DocumentEmbeddingStatus
 from app.models.user import User
 from app.schemas.document import DocumentUpdate
+from app.schemas.error import ErrorCode, ErrorDetail
 from app.services import web_clipper
+from app.services.backup_archive import sha256_file
 from app.services.document_processing import (
     ProcessingStoppedError,
     StopRequest,
@@ -98,7 +100,12 @@ async def upload_and_process_document(
     title: str | None = None,
     tags: list[str] | None = None,
     language: str = "en",
+    allow_duplicate: bool = False,
 ) -> Document:
+    """
+    Save an upload and queue it for processing. The same file already in the library
+    is refused with a 409 naming it, unless `allow_duplicate`.
+    """
     await _validate_and_prepare(file)
     if current_user.id is None:
         raise HTTPException(status_code=400, detail="Invalid user context")
@@ -111,6 +118,7 @@ async def upload_and_process_document(
         title=title,
         tags=tags or [],
         language=language,
+        allow_duplicate=allow_duplicate,
     )
     if document.id is None:
         raise HTTPException(status_code=500, detail="Failed to save document")
@@ -165,16 +173,23 @@ def _store_upload(
     tags: list[str],
     language: str,
     source_url: str | None = None,
+    allow_duplicate: bool = True,
 ) -> Document:
     """In a worker thread, with its own session: save the file, then its document row."""
     saved_path = _save_upload(file)
     try:
+        digest = sha256_file(Path(saved_path))
+        if not allow_duplicate:
+            # shortcut: two identical uploads at the same instant can both pass; harmless, as
+            # keeping both is allowed anyway
+            _refuse_duplicate(user_id, digest)
         document = Document(
             user_id=user_id,
             title=title or file.filename or "Untitled",
             file_name=file.filename or Path(saved_path).name,
             file_path=saved_path,
             source_url=source_url,
+            content_sha256=digest,
             file_size=Path(saved_path).stat().st_size,
             file_type=Path(saved_path).suffix.lower(),
             mime_type=file.content_type or "application/octet-stream",
@@ -191,6 +206,71 @@ def _store_upload(
     except BaseException:
         _remove_uploaded_file(saved_path)
         raise
+
+
+DUPLICATE_DOCUMENT_CODE = "duplicate_document"
+
+
+def _refuse_duplicate(user_id: int, digest: str) -> None:
+    with Session(engine) as session:
+        existing = session.exec(
+            select(Document)
+            .where(
+                col(Document.user_id) == user_id,
+                col(Document.content_sha256) == digest,
+                col(Document.is_deleted).is_not(True),
+            )
+            .order_by(col(Document.id))
+        ).first()
+    if existing is None:
+        return
+    message = f'This file is already in your library as "{existing.title}".'
+    raise AppError(
+        message=message,
+        error_code=ErrorCode.CONFLICT,
+        status_code=409,
+        details=[
+            ErrorDetail(
+                code=DUPLICATE_DOCUMENT_CODE,
+                message=message,
+                field="document_id",
+                value=existing.id,
+            )
+        ],
+    )
+
+
+def reprocess_document(*, session: Session, current_user: User, document_id: int) -> Document:
+    """
+    Queue a document to be extracted, chunked and embedded again, with the current
+    parser, chunk settings and model. The processing poller picks it up.
+    """
+    document = session.exec(
+        select(Document)
+        .where(
+            col(Document.id) == document_id,
+            col(Document.user_id) == current_user.id,
+            col(Document.is_deleted).is_not(True),
+        )
+        .with_for_update()
+        # The locked row, not a copy this session loaded earlier
+        .execution_options(populate_existing=True)
+    ).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.status == "processing":
+        raise ConflictError("This document is already being processed.")
+    path = Path(document.file_path)
+    if not path.is_file():
+        raise ConflictError("This document's file is gone, so it can't be processed again.")
+    document.content_sha256 = document.content_sha256 or sha256_file(path)
+    document.status = "processing"
+    document.processing_attempts = 0  # a fresh start, not a retry of a crashed run
+    document.processing_error = None
+    session.add(document)
+    session.commit()
+    session.refresh(document)
+    return document
 
 
 def _check_stop(stop: Event | None) -> None:

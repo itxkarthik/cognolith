@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { DocumentViewer } from "@/components/features/documents";
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
-import { regenerateDocumentSummary } from "@/lib/api/documents";
+import { regenerateDocumentSummary, reprocessDocument } from "@/lib/api/documents";
 import { useDocumentStore } from "@/store/documentStore";
 
 // Uploads are processed in the background after the upload returns; poll until done
@@ -100,6 +100,16 @@ export default function DocumentDetailsPage() {
                 setSummaryError(summaryGenerationError instanceof Error ? summaryGenerationError.message : "Failed to generate the document summary.");
               } finally {
                 setIsGeneratingSummary(false);
+              }
+            }}
+            onReprocess={async (id) => {
+              setSummaryError(null);
+              try {
+                await reprocessDocument(id);
+                // Now "processing", which starts the status polling above
+                await fetchDocumentById(id);
+              } catch (reprocessError) {
+                setSummaryError(reprocessError instanceof Error ? reprocessError.message : "The document could not be reprocessed.");
               }
             }}
             onDelete={async (id) => {
