@@ -7,7 +7,17 @@ import { NoteEditor } from "@/components/features/notes/NoteEditor";
 import { NoteHistory } from "@/components/features/notes/NoteHistory";
 import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
 import { Separator } from "@/components/ui";
-import { listNotes, saveNoteVersion } from "@/lib/api/notes";
+import { toast } from "sonner";
+
+import {
+  deleteFolder,
+  deleteTag,
+  listNotes,
+  mergeTag,
+  saveNoteVersion,
+  updateFolder,
+  updateTag,
+} from "@/lib/api/notes";
 import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
@@ -19,7 +29,7 @@ import {
   markdownToPlainText,
 } from "@/lib/markdown";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
-import type { NoteResponse } from "@/types";
+import type { NoteFolder, NoteResponse, NoteTag } from "@/types";
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, {
@@ -103,6 +113,9 @@ export default function NotesPage() {
     setTagFilter,
     clearError,
     fetchNoteById,
+    fetchNotes,
+    fetchFolders,
+    fetchTags,
   } = useNotes();
 
   const [draftsByNoteId, setDraftsByNoteId] = useState<Record<number, DraftState>>({});
@@ -308,6 +321,123 @@ export default function NotesPage() {
     [draft, restoreNoteVersion, saveDraft, selectedNote]
   );
 
+  // Folder and tag changes reach notes the editor may hold (a deleted folder's notes
+  // move up, a merged tag is renamed), so reload them and the open note
+  const refreshAfterOrganizing = useCallback(async () => {
+    await Promise.all([
+      fetchFolders(),
+      fetchTags(),
+      refreshVaultNotes(),
+      fetchNotes({
+        search: filters.search || undefined,
+        folder_id: filters.folderId ?? undefined,
+        tag_id: filters.tagId ?? undefined,
+        skip: 0,
+        limit: filters.limit,
+      }),
+    ]);
+    if (selectedNoteId !== undefined) await fetchNoteById(selectedNoteId);
+  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, filters, refreshVaultNotes, selectedNoteId]);
+
+  const organize = useCallback(
+    async (action: () => Promise<unknown>, fallback: string) => {
+      try {
+        await action();
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : fallback);
+      } finally {
+        await refreshAfterOrganizing();
+      }
+    },
+    [refreshAfterOrganizing]
+  );
+
+  // Replace (or with `into` null, drop) a tag in every unsaved draft
+  const retagDrafts = useCallback((tagId: number, into: number | null) => {
+    setDraftsByNoteId((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([noteId, value]) => {
+          if (!value.tagIds.includes(tagId)) return [noteId, value];
+          const replaced = value.tagIds.map((id) => (id === tagId ? into : id)).filter((id): id is number => id !== null);
+          return [noteId, { ...value, tagIds: Array.from(new Set(replaced)) }];
+        })
+      )
+    );
+  }, []);
+
+  const handleRenameFolder = useCallback(
+    (folder: NoteFolder) => {
+      const name = window.prompt("Folder name", folder.name)?.trim();
+      if (!name || name === folder.name) return;
+      void organize(() => updateFolder(folder.id, { name }), "The folder could not be renamed.");
+    },
+    [organize]
+  );
+
+  const handleMoveFolder = useCallback(
+    (folder: NoteFolder, parentFolderId: number | null) => {
+      void organize(() => updateFolder(folder.id, { parent_folder_id: parentFolderId }), "The folder could not be moved.");
+    },
+    [organize]
+  );
+
+  const handleDeleteFolder = useCallback(
+    (folder: NoteFolder) => {
+      if (!window.confirm(`Delete the folder "${folder.name}"? Its notes and subfolders move up a level.`)) return;
+      void organize(async () => {
+        await deleteFolder(folder.id);
+        if (filters.folderId === folder.id) setFolderFilter(folder.parent_folder_id ?? null);
+      }, "The folder could not be deleted.");
+    },
+    [filters.folderId, organize, setFolderFilter]
+  );
+
+  const handleRenameTag = useCallback(
+    (tag: NoteTag) => {
+      const name = window.prompt("Tag name", tag.name)?.trim();
+      if (!name || name === tag.name) return;
+      void organize(() => updateTag(tag.id, { name }), "The tag could not be renamed.");
+    },
+    [organize]
+  );
+
+  const handleRecolorTag = useCallback(
+    (tag: NoteTag) => {
+      const color = window.prompt("Tag colour, as a hex code like #3b82f6", tag.color ?? "")?.trim();
+      if (color === undefined || color === (tag.color ?? "")) return;
+      if (color && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) {
+        toast.error("Use a hex colour such as #3b82f6.");
+        return;
+      }
+      void organize(() => updateTag(tag.id, { color: color || null }), "The tag colour could not be changed.");
+    },
+    [organize]
+  );
+
+  const handleDeleteTag = useCallback(
+    (tag: NoteTag) => {
+      if (!window.confirm(`Delete the tag "${tag.name}"? It is removed from its notes.`)) return;
+      void organize(async () => {
+        await deleteTag(tag.id);
+        retagDrafts(tag.id, null);
+        if (filters.tagId === tag.id) setTagFilter(null);
+      }, "The tag could not be deleted.");
+    },
+    [filters.tagId, organize, retagDrafts, setTagFilter]
+  );
+
+  const handleMergeTag = useCallback(
+    (tag: NoteTag, into: NoteTag) => {
+      if (!window.confirm(`Merge "${tag.name}" into "${into.name}"? Its notes get "${into.name}" and "${tag.name}" is deleted.`)) return;
+      void organize(async () => {
+        await mergeTag(tag.id, into.id);
+        retagDrafts(tag.id, into.id);
+        if (filters.tagId === tag.id) setTagFilter(into.id);
+      }, "The tags could not be merged.");
+    },
+    [filters.tagId, organize, retagDrafts, setTagFilter]
+  );
+
   const selectedFolderName = useMemo(() => {
     if (filters.folderId === null) {
       return "All notes";
@@ -385,6 +515,13 @@ export default function NotesPage() {
             if (!name?.trim()) return;
             void createTag({ name: name.trim(), color: "#a1a1aa" });
           }}
+          onRenameFolder={handleRenameFolder}
+          onMoveFolder={handleMoveFolder}
+          onDeleteFolder={handleDeleteFolder}
+          onRenameTag={handleRenameTag}
+          onRecolorTag={handleRecolorTag}
+          onMergeTag={handleMergeTag}
+          onDeleteTag={handleDeleteTag}
         />
 
         <div className="relative min-h-0 border-r border-border bg-background">

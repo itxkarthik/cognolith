@@ -1,9 +1,17 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Plus, Search, Tag } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search, Tag } from "lucide-react";
+import { type DragEvent, useMemo, useState } from "react";
 
-import { Button, Input } from "@/components/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+} from "@/components/ui";
 import { cn } from "@/lib/utils/cn";
 import type { NoteFolder, NoteResponse, NoteTag } from "@/types";
 
@@ -23,7 +31,19 @@ interface NoteSidebarProps {
   onCreateFolder: (parentFolderId?: number | null) => void;
   onCreateNote: (folderId?: number | null) => void;
   onCreateTag: () => void;
+  onRenameFolder: (folder: NoteFolder) => void;
+  onMoveFolder: (folder: NoteFolder, parentFolderId: number | null) => void;
+  onDeleteFolder: (folder: NoteFolder) => void;
+  onRenameTag: (tag: NoteTag) => void;
+  onRecolorTag: (tag: NoteTag) => void;
+  onMergeTag: (tag: NoteTag, into: NoteTag) => void;
+  onDeleteTag: (tag: NoteTag) => void;
 }
+
+const FOLDER_DRAG_TYPE = "application/x-cognolith-folder";
+
+const menuButtonClass =
+  "inline-flex h-6 w-6 shrink-0 items-center justify-center border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground";
 
 function sortByName<T extends { name: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => a.name.localeCompare(b.name));
@@ -49,9 +69,17 @@ export function NoteSidebar({
   onCreateFolder,
   onCreateNote,
   onCreateTag,
+  onRenameFolder,
+  onMoveFolder,
+  onDeleteFolder,
+  onRenameTag,
+  onRecolorTag,
+  onMergeTag,
+  onDeleteTag,
 }: NoteSidebarProps) {
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<number>>(() => new Set());
   const [isRootExpanded, setIsRootExpanded] = useState(true);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
 
   const foldersByParent = useMemo(() => {
     return folders.reduce<Record<string, NoteFolder[]>>((acc, folder) => {
@@ -68,6 +96,42 @@ export function NoteSidebar({
       return acc;
     }, {});
   }, [notes]);
+
+  // A folder can't move into itself or anything below it
+  const subtreeIds = (folderId: number): Set<number> => {
+    const ids = new Set([folderId]);
+    const pending = [folderId];
+    while (pending.length > 0) {
+      for (const child of foldersByParent[String(pending.pop())] ?? []) {
+        ids.add(child.id);
+        pending.push(child.id);
+      }
+    }
+    return ids;
+  };
+
+  const moveTargets = (folder: NoteFolder): NoteFolder[] => {
+    const excluded = subtreeIds(folder.id);
+    return sortByName(folders.filter((candidate) => !excluded.has(candidate.id) && candidate.id !== folder.parent_folder_id));
+  };
+
+  const dropHandlers = (key: string, parentFolderId: number | null) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return;
+      event.preventDefault();
+      setDropTargetKey(key);
+    },
+    onDragLeave: () => setDropTargetKey((current) => (current === key ? null : current)),
+    onDrop: (event: DragEvent) => {
+      setDropTargetKey(null);
+      const folder = folders.find((item) => String(item.id) === event.dataTransfer.getData(FOLDER_DRAG_TYPE));
+      if (!folder) return;
+      event.preventDefault();
+      if (parentFolderId !== null && subtreeIds(folder.id).has(parentFolderId)) return;
+      if ((folder.parent_folder_id ?? null) === parentFolderId) return;
+      onMoveFolder(folder, parentFolderId);
+    },
+  });
 
   const toggleFolder = (folderId: number) => {
     setCollapsedFolderIds((current) => {
@@ -111,9 +175,16 @@ export function NoteSidebar({
     return (
       <div key={folder.id}>
         <div
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.setData(FOLDER_DRAG_TYPE, String(folder.id));
+            event.dataTransfer.effectAllowed = "move";
+          }}
+          {...dropHandlers(`folder:${folder.id}`, folder.id)}
           className={cn(
             "group/folder flex h-8 items-center gap-1 pr-1 text-sm transition",
-            active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            dropTargetKey === `folder:${folder.id}` && "ring-1 ring-inset ring-ring"
           )}
           style={{ paddingLeft: `${depth * 14 + 4}px` }}
         >
@@ -152,6 +223,29 @@ export function NoteSidebar({
           >
             <FolderPlus className="h-3 w-3" />
           </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className={menuButtonClass} aria-label={`More actions for ${folder.name}`} title="More">
+                <MoreHorizontal className="h-3 w-3" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
+              <DropdownMenuItem onClick={() => onRenameFolder(folder)}>Rename</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onDeleteFolder(folder)} variant="destructive">
+                Delete folder
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <p className="px-2 py-1 text-xs text-muted-foreground">Move to</p>
+              {folder.parent_folder_id != null ? (
+                <DropdownMenuItem onClick={() => onMoveFolder(folder, null)}>Top level</DropdownMenuItem>
+              ) : null}
+              {moveTargets(folder).map((target) => (
+                <DropdownMenuItem key={target.id} onClick={() => onMoveFolder(folder, target.id)}>
+                  {target.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         {expanded ? (
@@ -195,9 +289,11 @@ export function NoteSidebar({
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           <div>
             <div
+              {...dropHandlers("root", null)}
               className={cn(
                 "group/root flex h-8 items-center gap-1 pr-1 text-sm transition",
-                selectedFolderId === null && selectedNoteId === null ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                selectedFolderId === null && selectedNoteId === null ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                dropTargetKey === "root" && "ring-1 ring-inset ring-ring"
               )}
             >
               <button
@@ -251,18 +347,45 @@ export function NoteSidebar({
               All
             </button>
             {tags.map((tag) => (
-              <button
+              <span
                 key={tag.id}
-                type="button"
-                onClick={() => onSelectTag(tag.id)}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-xs transition",
+                  "inline-flex items-center rounded-sm border text-xs transition",
                   selectedTagId === tag.id ? "border-border bg-accent text-foreground" : "border-border bg-muted text-muted-foreground hover:bg-accent"
                 )}
               >
-                <Tag className="h-3 w-3" />
-                {tag.name}
-              </button>
+                <button type="button" onClick={() => onSelectTag(tag.id)} className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1">
+                  <Tag className="h-3 w-3" style={tag.color ? { color: tag.color } : undefined} />
+                  {tag.name}
+                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`More actions for tag ${tag.name}`}>
+                      <MoreHorizontal className="h-3 w-3" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
+                    <DropdownMenuItem onClick={() => onRenameTag(tag)}>Rename</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onRecolorTag(tag)}>Change colour</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => onDeleteTag(tag)} variant="destructive">
+                      Delete tag
+                    </DropdownMenuItem>
+                    {tags.length > 1 ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <p className="px-2 py-1 text-xs text-muted-foreground">Merge into</p>
+                        {tags
+                          .filter((other) => other.id !== tag.id)
+                          .map((other) => (
+                            <DropdownMenuItem key={other.id} onClick={() => onMergeTag(tag, other)}>
+                              {other.name}
+                            </DropdownMenuItem>
+                          ))}
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
             ))}
           </div>
         </section>

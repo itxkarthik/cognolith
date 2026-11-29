@@ -19,7 +19,9 @@ from app.schemas.note import (
     NoteVersionRestore,
     NoteVersionSummary,
     TagCreate,
+    TagMerge,
     TagResponse,
+    TagUpdate,
 )
 from app.services.note_service import (
     create_folder,
@@ -28,6 +30,7 @@ from app.services.note_service import (
     create_tag,
     delete_folder,
     delete_note_link,
+    delete_tag,
     get_full_user_graph,
     get_note_by_id,
     get_note_graph,
@@ -36,12 +39,14 @@ from app.services.note_service import (
     list_note_versions,
     list_notes,
     list_tags,
+    merge_tag,
     rebuild_wiki_links,
     restore_note_version,
     save_note_version,
     soft_delete_note,
     update_folder,
     update_note,
+    update_tag,
 )
 
 router = APIRouter(prefix="/notes", tags=["notes"])
@@ -343,6 +348,45 @@ def delete_folder_endpoint(
 )
 def create_tag_endpoint(*, session: SessionDep, current_user: CurrentUser, body: TagCreate) -> Any:
     return create_tag(session=session, current_user=current_user, payload=body)
+
+
+_TAG_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Tag not found"},
+    500: {"model": StandardErrorResponse, "description": "Internal server error"},
+}
+
+
+@router.patch(
+    path="/tags/{tag_id}",
+    response_model=TagResponse,
+    responses={
+        **_TAG_RESPONSES,
+        409: {"model": StandardErrorResponse, "description": "Another tag has that name"},
+    },
+)
+def update_tag_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, tag_id: int, body: TagUpdate
+) -> Any:
+    """Rename, recolour or describe a tag."""
+    return update_tag(session=session, current_user=current_user, tag_id=tag_id, payload=body)
+
+
+@router.delete(path="/tags/{tag_id}", response_model=Message, responses=_TAG_RESPONSES)
+def delete_tag_endpoint(*, session: SessionDep, current_user: CurrentUser, tag_id: int) -> Any:
+    """Delete a tag; it is removed from its notes, which are otherwise unchanged."""
+    delete_tag(session=session, current_user=current_user, tag_id=tag_id)
+    return Message(message="Tag deleted")
+
+
+@router.post(path="/tags/{tag_id}/merge", response_model=TagResponse, responses=_TAG_RESPONSES)
+def merge_tag_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, tag_id: int, body: TagMerge
+) -> Any:
+    """Move the tag's notes to `into_tag_id` and delete the tag; returns the remaining tag."""
+    return merge_tag(
+        session=session, current_user=current_user, tag_id=tag_id, into_tag_id=body.into_tag_id
+    )
 
 
 # ==================== Knowledge Graph Endpoints ====================

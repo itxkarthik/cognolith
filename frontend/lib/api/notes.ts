@@ -82,6 +82,36 @@ export async function createFolder(payload: FolderCreate): Promise<NoteFolder> {
 	return response.data;
 }
 
+export type FolderUpdate = Partial<Pick<NoteFolder, "name" | "parent_folder_id" | "color" | "description">>;
+
+export async function updateFolder(id: number, payload: FolderUpdate): Promise<NoteFolder> {
+	const response = await apiClient.patch<NoteFolder>(`/notes/folders/${id}`, payload);
+	return response.data;
+}
+
+// Its notes and subfolders move up to its parent
+export async function deleteFolder(id: number): Promise<MessageResponse> {
+	const response = await apiClient.delete<MessageResponse>(`/notes/folders/${id}`);
+	return response.data;
+}
+
+export type TagUpdate = Partial<Pick<NoteTag, "name" | "color" | "description">>;
+
+export async function updateTag(id: number, payload: TagUpdate): Promise<NoteTag> {
+	const response = await apiClient.patch<NoteTag>(`/notes/tags/${id}`, payload);
+	return response.data;
+}
+
+export async function deleteTag(id: number): Promise<MessageResponse> {
+	const response = await apiClient.delete<MessageResponse>(`/notes/tags/${id}`);
+	return response.data;
+}
+
+export async function mergeTag(id: number, intoTagId: number): Promise<NoteTag> {
+	const response = await apiClient.post<NoteTag>(`/notes/tags/${id}/merge`, { into_tag_id: intoTagId });
+	return response.data;
+}
+
 export async function listTags(): Promise<NoteTag[]> {
 	const response = await apiClient.get<NoteTag[]>("/notes/tags");
 	return response.data;

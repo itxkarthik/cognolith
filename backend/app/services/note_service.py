@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, delete, func, update
+from sqlalchemy import ColumnElement, delete, func, insert, literal, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from sqlmodel import Session, col, or_, select
@@ -20,7 +20,14 @@ from app.models.note import (
     NoteVersions,
 )
 from app.models.user import User
-from app.schemas.note import FolderCreate, FolderUpdate, NoteCreate, NoteUpdate, TagCreate
+from app.schemas.note import (
+    FolderCreate,
+    FolderUpdate,
+    NoteCreate,
+    NoteUpdate,
+    TagCreate,
+    TagUpdate,
+)
 from app.utils.sanitization import strip_all_html
 from app.utils.search import contains_ignoring_case
 from app.utils.text_processing import (
@@ -607,6 +614,95 @@ def create_tag(*, session: Session, current_user: User, payload: TagCreate) -> N
     session.commit()
     session.refresh(tag)
     return tag
+
+
+TAG_NAME_TAKEN = "A tag with that name already exists; merge the two instead."
+
+
+def _locked_tags(*, session: Session, user_id: int, tag_ids: list[int]) -> dict[int, NoteTags]:
+    """The user's tags with these ids, row-locked in id order so two merges can't deadlock."""
+    tags = session.exec(
+        select(NoteTags)
+        .where(col(NoteTags.user_id) == user_id, col(NoteTags.id).in_(tag_ids))
+        .order_by(col(NoteTags.id))
+        .with_for_update()
+    ).all()
+    found = {tag.id: tag for tag in tags}
+    if len(found) != len(set(tag_ids)):
+        raise HTTPException(status_code=404, detail="Tag not found")
+    return found
+
+
+def _touch_notes_tagged(*, session: Session, tag_id: int) -> None:
+    # Their tags change, so an editor holding the old ones gets a conflict, not a 400
+    session.exec(
+        update(Notes)
+        .where(
+            col(Notes.id).in_(
+                select(NoteTagRelations.note_id).where(col(NoteTagRelations.tag_id) == tag_id)
+            )
+        )
+        .values(revision=col(Notes.revision) + 1)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def update_tag(
+    *, session: Session, current_user: User, tag_id: int, payload: TagUpdate
+) -> NoteTags:
+    user_id = _require_persisted_id(current_user.id, "User")
+    tag = _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id])[tag_id]
+    for field_name, value in payload.model_dump(exclude_unset=True).items():
+        if field_name == "name" and value is None:
+            continue
+        setattr(tag, field_name, value)
+    session.add(tag)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ConflictError(TAG_NAME_TAKEN) from exc
+    session.refresh(tag)
+    return tag
+
+
+def delete_tag(*, session: Session, current_user: User, tag_id: int) -> None:
+    """Delete a tag; its notes keep everything else."""
+    user_id = _require_persisted_id(current_user.id, "User")
+    _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id])
+    _touch_notes_tagged(session=session, tag_id=tag_id)
+    # The relation rows go with it (ON DELETE CASCADE)
+    session.exec(delete(NoteTags).where(col(NoteTags.id) == tag_id))
+    session.commit()
+
+
+def merge_tag(
+    *, session: Session, current_user: User, tag_id: int, into_tag_id: int
+) -> NoteTags:
+    """Give the tag's notes `into_tag_id` instead, then delete the tag."""
+    if tag_id == into_tag_id:
+        raise HTTPException(status_code=400, detail="A tag can't be merged into itself")
+    user_id = _require_persisted_id(current_user.id, "User")
+    target = _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id, into_tag_id])[
+        into_tag_id
+    ]
+    _touch_notes_tagged(session=session, tag_id=tag_id)
+    already_tagged = select(NoteTagRelations.note_id).where(
+        col(NoteTagRelations.tag_id) == into_tag_id
+    )
+    session.exec(
+        insert(NoteTagRelations).from_select(
+            ["note_id", "tag_id"],
+            select(col(NoteTagRelations.note_id), literal(into_tag_id)).where(
+                col(NoteTagRelations.tag_id) == tag_id,
+                col(NoteTagRelations.note_id).not_in(already_tagged),
+            ),
+        )
+    )
+    session.exec(delete(NoteTags).where(col(NoteTags.id) == tag_id))
+    session.commit()
+    session.refresh(target)
+    return target
 
 
 def assign_tags_to_note(

@@ -86,6 +86,27 @@ class TagCreate(BaseModel):
         return sanitize_plain_text(value)
 
 
+class TagUpdate(BaseModel):
+    """Fields left out are unchanged."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    color: str | None = Field(default=None, max_length=20)
+    description: str | None = None
+
+    @field_validator("name", "color", "description", mode="before")
+    @classmethod
+    def sanitize_strings(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        validate_no_xss(value)
+        return sanitize_plain_text(value)
+
+
+class TagMerge(BaseModel):
+    # The tag that remains; the merged one's notes get it and the merged tag is deleted
+    into_tag_id: int
+
+
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     content: str = Field(min_length=1)
