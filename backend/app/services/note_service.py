@@ -386,7 +386,7 @@ def restore_note_version(
 def soft_delete_note(*, session: Session, current_user: User, note_id: int) -> None:
     note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
     note.is_deleted = True
-    note.is_archived = True
+    note.deleted_at = datetime.now(UTC)
     session.add(note)
     session.commit()
 

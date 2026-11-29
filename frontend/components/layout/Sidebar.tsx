@@ -15,6 +15,7 @@ import {
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils/cn";
@@ -28,6 +29,7 @@ const iconMap: Record<string, React.ReactNode> = {
   search: <Search className="h-4 w-4" />,
   settings: <Settings className="h-4 w-4" />,
   help: <HelpCircle className="h-4 w-4" />,
+  trash: <Trash2 className="h-4 w-4" />,
 };
 
 const navItems = [
@@ -40,6 +42,7 @@ const navItems = [
 ];
 
 const secondaryNavItems = [
+  { href: "/dashboard/trash", label: "Trash", icon: "trash" },
   { href: "/dashboard/settings", label: "Settings", icon: "settings" },
   { href: "/dashboard/support", label: "Support", icon: "help" },
 ];

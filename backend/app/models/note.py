@@ -154,6 +154,8 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     is_public: bool = Field(default=False)
     is_locked: bool = Field(default=False)
     is_deleted: bool = Field(default=False)
+    # When it went to the trash; it is purged TRASH_RETENTION_DAYS later
+    deleted_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     locked_by: int | None = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
     locked_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     word_count: int | None = Field(default=None)

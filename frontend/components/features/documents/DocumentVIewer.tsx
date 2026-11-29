@@ -26,9 +26,6 @@ export function DocumentViewer({
   const handleDeleteClick = async () => {
     if (!onDelete || isDeleting) return;
 
-    const confirmed = window.confirm(`Delete document \"${document.title}\"? This action cannot be undone.`);
-    if (!confirmed) return;
-
     await onDelete(document.id);
   };
 

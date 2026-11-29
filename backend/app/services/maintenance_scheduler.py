@@ -1,9 +1,9 @@
 """
-Periodic housekeeping that keeps auth tables from growing without bound.
+Periodic housekeeping that keeps auth tables and the trash from growing without bound.
 
 Every interval it deletes expired refresh tokens, access-token blacklist entries,
-OAuth states and email verification codes. Each table is cleaned in its own
-transaction so one failure does not block the others.
+OAuth states and email verification codes, each table in its own transaction so
+one failure does not block the others, then purges the expired trash.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from app.core.database import engine
 from app.models.backup import OAuthState
 from app.models.user import EmailVerificationCode, RefreshToken, TokenBlacklist
 from app.services.email_verification_service import SEND_WINDOW
+from app.services.trash_service import purge_expired_trash
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,16 @@ class MaintenanceScheduler:
 
     def run_once(self) -> int:
         with self.session_factory() as session:
-            return cleanup_expired_auth_records(session)
+            removed = cleanup_expired_auth_records(session)
+            try:
+                purged = purge_expired_trash(session)
+            except SQLAlchemyError:
+                session.rollback()
+                logger.exception("Purging the trash failed")
+            else:
+                if purged:
+                    logger.info("Purged %s items from the trash", purged)
+            return removed
 
     async def _run_loop(self) -> None:
         while True:

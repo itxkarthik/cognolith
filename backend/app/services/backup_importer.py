@@ -12,7 +12,7 @@ import tempfile
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import UUID, uuid4
@@ -1444,6 +1444,8 @@ class BackupImporter:
                 file_type=record["file_type"],
                 mime_type=record["mime_type"],
                 is_deleted=record["is_deleted"],
+                # The archive has no deletion time: the retention period starts now
+                deleted_at=datetime.now(UTC) if record["is_deleted"] else None,
                 content=None,
                 content_preview=None,
                 summary=None,
@@ -1553,6 +1555,7 @@ class BackupImporter:
                 is_public=record["is_public"],
                 is_locked=False,
                 is_deleted=record["is_deleted"],
+                deleted_at=datetime.now(UTC) if record["is_deleted"] else None,
                 locked_by=None,
                 locked_at=None,
                 word_count=None,

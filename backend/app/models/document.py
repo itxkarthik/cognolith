@@ -52,6 +52,8 @@ class Document(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     file_type: str = Field(nullable=False, max_length=255, index=True)
     mime_type: str = Field(nullable=False, max_length=255)
     is_deleted: bool = Field(default=False)
+    # When it went to the trash; it is purged TRASH_RETENTION_DAYS later
+    deleted_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     content: str | None = Field(default=None)
     content_preview: str | None = Field(default=None, max_length=500)
     summary: str | None = Field(default=None)  # TEXT not ARRAY

@@ -8,8 +8,10 @@ import { NoteHistory } from "@/components/features/notes/NoteHistory";
 import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
 import { Separator } from "@/components/ui";
 import { listNotes, saveNoteVersion } from "@/lib/api/notes";
+import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
+import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
   ensureMarkdown,
   extractMarkdownHeadings,
@@ -242,9 +244,6 @@ export default function NotesPage() {
     if (!selectedNote) return;
 
     const noteId = selectedNote.id;
-    const confirmed = window.confirm(`Delete note \"${selectedNote.title}\"? This cannot be undone.`);
-    if (!confirmed) return;
-
     deletingNoteIdsRef.current.add(noteId);
     setSelectedNote(null);
     setDraftsByNoteId((prev) => {
@@ -257,10 +256,15 @@ export default function NotesPage() {
       await deleteNoteById(noteId);
       setFetchedVaultNotes((current) => current.filter((note) => note.id !== noteId));
       clearError();
+      showTrashedToast("Note", async () => {
+        await restoreFromTrash("notes", noteId);
+        await refreshVaultNotes();
+        await fetchNoteById(noteId);
+      });
     } finally {
       deletingNoteIdsRef.current.delete(noteId);
     }
-  }, [clearError, deleteNoteById, selectedNote, setSelectedNote]);
+  }, [clearError, deleteNoteById, fetchNoteById, refreshVaultNotes, selectedNote, setSelectedNote]);
 
   const isSavingState = isSaving || isAutoSaving;
   const hasConflict = Boolean(selectedNote && noteConflict?.noteId === selectedNote.id);

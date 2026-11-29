@@ -44,7 +44,11 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0018_timezone_aware_timestamps"
+    assert script.get_current_head() == "0019_trash_deleted_at"
+    assert (
+        script.get_revision("0019_trash_deleted_at").down_revision
+        == "0018_timezone_aware_timestamps"
+    )
     assert (
         script.get_revision("0018_timezone_aware_timestamps").down_revision
         == "0017_note_versions_table"
@@ -742,6 +746,54 @@ def test_timestamp_migration_keeps_each_stored_instant() -> None:
         assert str(
             connection.execute(text("SELECT created_at FROM users")).scalar_one()
         ) == "2026-01-02 10:30:00"
+        connection.execute(text("DELETE FROM users"))
+    command.upgrade(config, "head")
+
+
+def test_trash_migration_starts_the_retention_period_for_deleted_rows() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0018_timezone_aware_timestamps")
+    with engine.begin() as connection:
+        _insert_user(connection, "trash@example.com")
+        for title, deleted in (("kept", False), ("trashed", True)):
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO notes (
+                        created_at, updated_at, portable_id, user_id, title, content,
+                        content_type, ai_generated, is_favorite, is_archived, is_pinned,
+                        version, is_public, is_locked, is_deleted, last_accessed_at,
+                        last_edited_at
+                    ) SELECT NOW(), NOW(), gen_random_uuid(), id, :title, 'text', 'markdown',
+                        false, false, false, false, 1, false, false, :deleted, NOW(), NOW()
+                    FROM users
+                    """
+                ),
+                {"title": title, "deleted": deleted},
+            )
+
+    command.upgrade(config, "head")
+
+    with engine.begin() as connection:
+        rows = {
+            row.title: row.dated
+            for row in connection.execute(
+                text("SELECT title, deleted_at IS NOT NULL AS dated FROM notes")
+            )
+        }
+        assert rows == {"kept": False, "trashed": True}
+    command.downgrade(config, "0018_timezone_aware_timestamps")
+    with engine.begin() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT table_name FROM information_schema.columns WHERE column_name = 'deleted_at'"
+            )
+        ).scalars().all()
+        assert set(columns) & {"notes", "documents"} == set()
+        connection.execute(text("DELETE FROM notes"))
         connection.execute(text("DELETE FROM users"))
     command.upgrade(config, "head")
 

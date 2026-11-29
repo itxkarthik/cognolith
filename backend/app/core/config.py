@@ -201,6 +201,7 @@ class Settings(BaseSettings):
     GOOGLE_DRIVE_CLIENT_SECRET: str | None = None
     GOOGLE_DRIVE_REDIRECT_URI: str = "http://localhost:3000/api/v1/users/me/google-drive/callback"
     GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: str | None = None
+    TRASH_RETENTION_DAYS: int = Field(default=30, ge=1)
     BACKUP_INTERVAL_HOURS: int = Field(default=24, ge=1)
     BACKUP_RETENTION_COUNT: int = Field(default=5, ge=1)
     BACKUP_MAX_ARCHIVE_SIZE: int = Field(

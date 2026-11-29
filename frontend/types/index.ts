@@ -181,6 +181,20 @@ export interface NoteVersion extends NoteVersionSummary {
 	content: string;
 }
 
+export interface TrashItem {
+	id: number;
+	title: string;
+	deleted_at: string | null;
+	purge_at: string | null;
+	restorable: boolean;
+}
+
+export interface TrashResponse {
+	retention_days: number;
+	notes: TrashItem[];
+	documents: TrashItem[];
+}
+
 export interface NoteList {
 	data: NoteResponse[];
 	count: number;

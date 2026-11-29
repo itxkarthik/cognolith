@@ -486,12 +486,8 @@ def soft_delete_document(*, session: Session, current_user: User, document_id: i
     document = get_document_by_id(
         session=session, current_user=current_user, document_id=document_id
     )
+    # The file stays until the trash is purged, so the document can be restored
     document.is_deleted = True
-    document.status = "deleted"
-
-    file_path = Path(document.file_path)
-    if file_path.exists() and file_path.is_file():
-        file_path.unlink(missing_ok=True)
-
+    document.deleted_at = datetime.now(UTC)
     session.add(document)
     session.commit()
