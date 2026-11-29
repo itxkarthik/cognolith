@@ -137,6 +137,26 @@ def test_a_write_without_the_csrf_header_is_refused(client: TestClient) -> None:
     assert "x-request-id" in response.headers
 
 
+def test_a_bearer_write_needs_no_csrf_token(client: TestClient) -> None:
+    # A cross-site page can't send Authorization without a CORS preflight
+    token = client.cookies.get(settings.ACCESS_TOKEN_COOKIE_NAME)
+    response = TestClient(app).post(
+        f"{API}/notes/",
+        json={"title": "New", "content": "body"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_an_empty_bearer_header_keeps_the_csrf_check(client: TestClient) -> None:
+    # get_auth_token ignores it and uses the cookie, so it must not skip the check
+    response = client.post(
+        f"{API}/notes/", json={"title": "New", "content": "body"}, headers={"Authorization": "Bearer "}
+    )
+    assert response.status_code == 403
+    assert response.headers["x-csrf-error"] == "invalid_token"
+
+
 # --- streaming through the whole stack -------------------------------------------
 
 
