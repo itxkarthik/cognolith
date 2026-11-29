@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Clock3, FileText, FolderOpen, Tags } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NoteEditor } from "@/components/features/notes/NoteEditor";
 import { NoteHistory } from "@/components/features/notes/NoteHistory";
@@ -89,6 +90,18 @@ function startingDraft(note: NoteResponse, conflict: NoteConflict | null): Draft
 }
 
 export default function NotesPage() {
+  return (
+    <Suspense>
+      <NotesWorkspace />
+    </Suspense>
+  );
+}
+
+function NotesWorkspace() {
+  // Read as state, so a palette link to ?note= or ?new=1 works while this page is open
+  const searchParams = useSearchParams();
+  const requestedNote = searchParams.get("note");
+  const wantsNewNote = searchParams.get("new") === "1";
   const {
     notes,
     total,
@@ -125,20 +138,17 @@ export default function NotesPage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [fetchedVaultNotes, setFetchedVaultNotes] = useState<NoteResponse[]>([]);
   const [isVaultLoading, setIsVaultLoading] = useState(false);
-  const requestedNoteIdRef = useRef<number | null>(null);
   const handledNewNoteQueryRef = useRef(false);
   const deletingNoteIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    if (isLoading || requestedNoteIdRef.current !== null) return;
-
-    const value = new URLSearchParams(window.location.search).get("note");
-    const noteId = value ? Number(value) : null;
-    if (!noteId || !Number.isInteger(noteId)) return;
-
-    requestedNoteIdRef.current = noteId;
+    if (isLoading || !requestedNote) return;
+    // Cleared, so the same link opens the note again after switching away
+    window.history.replaceState(null, "", "/dashboard/notes");
+    const noteId = Number(requestedNote);
+    if (!Number.isInteger(noteId) || noteId <= 0) return;
     queueMicrotask(() => void fetchNoteById(noteId));
-  }, [fetchNoteById, isLoading]);
+  }, [fetchNoteById, isLoading, requestedNote]);
 
   const draft = useMemo(() => {
     if (!selectedNote) {
@@ -236,13 +246,16 @@ export default function NotesPage() {
   }, [createNote, filters.folderId, isCreatingNote, refreshVaultNotes, setFolderFilter, setSelectedNote]);
 
   useEffect(() => {
+    if (!wantsNewNote) {
+      handledNewNoteQueryRef.current = false;
+      return;
+    }
     if (handledNewNoteQueryRef.current || isLoading || isCreatingNote) return;
-    if (new URLSearchParams(window.location.search).get("new") !== "1") return;
 
     handledNewNoteQueryRef.current = true;
-    window.history.replaceState({}, "", "/dashboard/notes");
+    window.history.replaceState(null, "", "/dashboard/notes");
     queueMicrotask(() => void handleCreateNote());
-  }, [handleCreateNote, isCreatingNote, isLoading]);
+  }, [handleCreateNote, isCreatingNote, isLoading, wantsNewNote]);
 
   const handleCreateFolder = useCallback(
     async (parentFolderId?: number | null) => {
