@@ -16,6 +16,9 @@ RESEND_COOLDOWN = timedelta(seconds=60)
 SEND_WINDOW = timedelta(hours=1)
 MAX_SENDS_PER_WINDOW = 5
 MAX_FAILED_ATTEMPTS = 5
+# Passed as `address` to bind a code to a password reset. It has no "@", so it can't
+# match an email-change address, and a reset code can't verify or change an email
+PASSWORD_RESET_PURPOSE = "password-reset"
 
 
 class VerificationError(ValueError):

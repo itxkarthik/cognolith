@@ -36,6 +36,8 @@ export const apiConfig = {
 		register: "/users/signup",
 		verifyEmail: "/users/verify-email",
 		resendVerification: "/users/resend-verification",
+		requestPasswordReset: "/users/password-reset/request",
+		confirmPasswordReset: "/users/password-reset/confirm",
 		changeEmail: "/users/me/email-change",
 		confirmEmailChange: "/users/me/email-change/confirm",
 		resendEmailChangeCode: "/users/me/email-change/resend",

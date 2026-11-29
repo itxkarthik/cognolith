@@ -69,6 +69,24 @@ export async function resendVerification(email: string): Promise<ResendVerificat
 	return response.data;
 }
 
+export async function requestPasswordReset(email: string): Promise<MessageResponse> {
+	const response = await apiClient.post<MessageResponse>(apiConfig.endpoints.requestPasswordReset, { email });
+	return response.data;
+}
+
+export async function confirmPasswordReset(
+	email: string,
+	code: string,
+	newPassword: string,
+): Promise<MessageResponse> {
+	const response = await apiClient.post<MessageResponse>(apiConfig.endpoints.confirmPasswordReset, {
+		email,
+		code,
+		new_password: newPassword,
+	});
+	return response.data;
+}
+
 export async function changeEmail(
 	newEmail: string,
 	password: string

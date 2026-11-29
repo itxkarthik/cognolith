@@ -36,6 +36,8 @@ CSRF_EXEMPT_PATHS: set[str] = {
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",
+    "/api/v1/users/password-reset/request",
+    "/api/v1/users/password-reset/confirm",
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
 }
@@ -47,6 +49,8 @@ ORIGIN_CHECKED_PATHS: set[str] = {
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",
+    "/api/v1/users/password-reset/request",
+    "/api/v1/users/password-reset/confirm",
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
 }
