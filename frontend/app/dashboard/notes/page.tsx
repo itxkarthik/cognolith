@@ -11,8 +11,15 @@ import { Separator } from "@/components/ui";
 import { toast } from "sonner";
 
 import {
+  createNoteFromTemplate,
+  createTemplate,
   deleteFolder,
   deleteTag,
+  deleteTemplate,
+  getDailyNoteSettings,
+  listTemplates,
+  openDailyNote,
+  updateDailyNoteSettings,
   exportNotesMarkdown,
   importNotesMarkdown,
   listNotes,
@@ -32,7 +39,13 @@ import {
   markdownToPlainText,
 } from "@/lib/markdown";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
-import type { NoteFolder, NoteResponse, NoteTag } from "@/types";
+import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
+
+// The user's own calendar day, which the server can't know
+function localIsoDate(now = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, {
@@ -453,6 +466,89 @@ function NotesWorkspace() {
     [filters.tagId, organize, retagDrafts, setTagFilter]
   );
 
+  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  const [dailySettings, setDailySettings] = useState<DailyNoteSettings>({ folder_id: null, template_id: null });
+
+  const loadTemplates = useCallback(async () => {
+    try {
+      const [loaded, settings] = await Promise.all([listTemplates(), getDailyNoteSettings()]);
+      setTemplates(loaded);
+      setDailySettings(settings);
+    } catch {
+      // The menu just stays empty; the actions report their own errors
+    }
+  }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => void loadTemplates());
+  }, [loadTemplates]);
+
+  // Create or open a note on the server, then show it
+  const openCreated = useCallback(
+    async (make: () => Promise<NoteResponse>, fallback: string) => {
+      let noteId: number | undefined;
+      await organize(async () => {
+        noteId = (await make()).id;
+      }, fallback);
+      if (noteId !== undefined) await fetchNoteById(noteId);
+    },
+    [fetchNoteById, organize]
+  );
+
+  const handleOpenToday = useCallback(() => {
+    void openCreated(async () => {
+      const note = await openDailyNote(localIsoDate());
+      await loadTemplates(); // the first daily note may have made the "Daily" folder the setting
+      return note;
+    }, "Today's note could not be opened.");
+  }, [loadTemplates, openCreated]);
+
+  const handleUseTemplate = useCallback(
+    (template: NoteTemplate) => {
+      const title = window.prompt("Note title", template.name)?.trim();
+      if (!title) return;
+      void openCreated(
+        () => createNoteFromTemplate(template.id, { date: localIsoDate(), title, folder_id: filters.folderId }),
+        "The note could not be created from the template."
+      );
+    },
+    [filters.folderId, openCreated]
+  );
+
+  const handleSaveAsTemplate = useCallback(() => {
+    if (!selectedNote || !draft.content.trim()) return;
+    const name = window.prompt("Template name", draft.title || selectedNote.title)?.trim();
+    if (!name) return;
+    createTemplate({ name, content: draft.content })
+      .then(() => {
+        toast.success(`Saved "${name}" as a template`);
+        return loadTemplates();
+      })
+      .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be saved."));
+  }, [draft.content, draft.title, loadTemplates, selectedNote]);
+
+  const handleDeleteTemplate = useCallback(
+    (template: NoteTemplate) => {
+      if (!window.confirm(`Delete the template "${template.name}"? Notes made from it are kept.`)) return;
+      deleteTemplate(template.id)
+        .then(loadTemplates)
+        .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be deleted."));
+    },
+    [loadTemplates]
+  );
+
+  const changeDailySettings = useCallback(
+    (change: Partial<DailyNoteSettings>) => {
+      updateDailyNoteSettings(change)
+        .then((saved) => {
+          setDailySettings(saved);
+          toast.success("Daily notes updated");
+        })
+        .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The setting could not be saved."));
+    },
+    []
+  );
+
   const handleExport = useCallback(
     async (scope: "all" | "folder" | "note") => {
       try {
@@ -578,6 +674,14 @@ function NotesWorkspace() {
           onDeleteTag={handleDeleteTag}
           onExport={(scope) => void handleExport(scope)}
           onImport={handleImport}
+          templates={templates}
+          dailySettings={dailySettings}
+          onOpenToday={handleOpenToday}
+          onUseTemplate={handleUseTemplate}
+          onSaveAsTemplate={handleSaveAsTemplate}
+          onDeleteTemplate={handleDeleteTemplate}
+          onSetDailyTemplate={(templateId) => changeDailySettings({ template_id: templateId })}
+          onSetDailyFolder={(folderId) => changeDailySettings({ folder_id: folderId })}
         />
 
         <div className="relative min-h-0 border-r border-border bg-background">

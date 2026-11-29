@@ -44,7 +44,8 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0019_trash_deleted_at"
+    assert script.get_current_head() == "0020_daily_notes"
+    assert script.get_revision("0020_daily_notes").down_revision == "0019_trash_deleted_at"
     assert (
         script.get_revision("0019_trash_deleted_at").down_revision
         == "0018_timezone_aware_timestamps"
@@ -806,3 +807,25 @@ def _naive_timestamp_columns(connection: Connection) -> set[str]:
         )
     )
     return {f"{row.table_name}.{row.column_name}" for row in rows}
+
+
+def test_daily_notes_migration_adds_and_removes_the_settings_columns() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "head")
+    query = text(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'user_settings' AND column_name LIKE 'daily_note_%'"
+    )
+    with engine.begin() as connection:
+        assert set(connection.execute(query).scalars()) == {
+            "daily_note_folder_id",
+            "daily_note_template_id",
+        }
+
+    command.downgrade(config, "0019_trash_deleted_at")
+    with engine.begin() as connection:
+        assert list(connection.execute(query).scalars()) == []
+    command.upgrade(config, "head")

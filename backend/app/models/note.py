@@ -74,7 +74,10 @@ class NoteFolders(PortableIdMixin, TimestampMixin, SQLModel, table=True):
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},
     )
     notes: list["Notes"] = Relationship(back_populates="folder")
-    user_settings: list["UserSettings"] = Relationship(back_populates="default_folder")
+    user_settings: list["UserSettings"] = Relationship(
+        back_populates="default_folder",
+        sa_relationship_kwargs={"foreign_keys": "[UserSettings.default_note_folder_id]"},
+    )
 
 
 class NoteTagRelations(SQLModel, table=True):

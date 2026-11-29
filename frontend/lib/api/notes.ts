@@ -1,7 +1,9 @@
 import { apiClient } from "@/lib/api/client";
 import type {
 	FolderCreate,
+	DailyNoteSettings,
 	MarkdownImportResult,
+	NoteTemplate,
 	MessageResponse,
 	NoteCreate,
 	NoteFolder,
@@ -124,6 +126,47 @@ export async function importNotesMarkdown(file: File, folderId: number | null): 
 	formData.append("file", file);
 	if (folderId !== null) formData.append("folder_id", String(folderId));
 	const response = await apiClient.post<MarkdownImportResult>("/notes/import", formData);
+	return response.data;
+}
+
+export async function listTemplates(): Promise<NoteTemplate[]> {
+	const response = await apiClient.get<NoteTemplate[]>("/notes/templates");
+	return response.data;
+}
+
+// `{{date}}` and `{{title}}` in the content are filled in when a note is made from it
+export async function createTemplate(payload: { name: string; content: string; description?: string }): Promise<NoteTemplate> {
+	const response = await apiClient.post<NoteTemplate>("/notes/templates", payload);
+	return response.data;
+}
+
+export async function deleteTemplate(id: number): Promise<MessageResponse> {
+	const response = await apiClient.delete<MessageResponse>(`/notes/templates/${id}`);
+	return response.data;
+}
+
+// `date` is the user's local day, YYYY-MM-DD
+export async function createNoteFromTemplate(
+	id: number,
+	payload: { date: string; title?: string; folder_id?: number | null }
+): Promise<NoteResponse> {
+	const response = await apiClient.post<NoteResponse>(`/notes/templates/${id}/notes`, payload);
+	return response.data;
+}
+
+export async function openDailyNote(date: string): Promise<NoteResponse> {
+	const response = await apiClient.post<NoteResponse>("/notes/daily", { date });
+	return response.data;
+}
+
+export async function getDailyNoteSettings(): Promise<DailyNoteSettings> {
+	const response = await apiClient.get<DailyNoteSettings>("/notes/daily/settings");
+	return response.data;
+}
+
+// Only the fields sent change
+export async function updateDailyNoteSettings(payload: Partial<DailyNoteSettings>): Promise<DailyNoteSettings> {
+	const response = await apiClient.patch<DailyNoteSettings>("/notes/daily/settings", payload);
 	return response.data;
 }
 

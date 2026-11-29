@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Download, FileText, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search, Tag, Upload } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronRight, Download, FileText, Folder, FolderOpen, FolderPlus, LayoutTemplate, MoreHorizontal, Plus, Search, Tag, Upload } from "lucide-react";
 import { type DragEvent, useMemo, useRef, useState } from "react";
 
 import {
@@ -13,7 +13,7 @@ import {
   Input,
 } from "@/components/ui";
 import { cn } from "@/lib/utils/cn";
-import type { NoteFolder, NoteResponse, NoteTag } from "@/types";
+import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
 
 interface NoteSidebarProps {
   folders: NoteFolder[];
@@ -40,6 +40,14 @@ interface NoteSidebarProps {
   onDeleteTag: (tag: NoteTag) => void;
   onExport: (scope: "all" | "folder" | "note") => void;
   onImport: (file: File) => void;
+  templates: NoteTemplate[];
+  dailySettings: DailyNoteSettings;
+  onOpenToday: () => void;
+  onUseTemplate: (template: NoteTemplate) => void;
+  onSaveAsTemplate: () => void;
+  onDeleteTemplate: (template: NoteTemplate) => void;
+  onSetDailyTemplate: (templateId: number | null) => void;
+  onSetDailyFolder: (folderId: number | null) => void;
 }
 
 const FOLDER_DRAG_TYPE = "application/x-cognolith-folder";
@@ -80,6 +88,14 @@ export function NoteSidebar({
   onDeleteTag,
   onExport,
   onImport,
+  templates,
+  dailySettings,
+  onOpenToday,
+  onUseTemplate,
+  onSaveAsTemplate,
+  onDeleteTemplate,
+  onSetDailyTemplate,
+  onSetDailyFolder,
 }: NoteSidebarProps) {
   const importInput = useRef<HTMLInputElement>(null);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<number>>(() => new Set());
@@ -236,6 +252,9 @@ export function NoteSidebar({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-80 w-56 overflow-y-auto">
               <DropdownMenuItem onClick={() => onRenameFolder(folder)}>Rename</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onSetDailyFolder(dailySettings.folder_id === folder.id ? null : folder.id)}>
+                {dailySettings.folder_id === folder.id ? "Stop using for daily notes" : "Use for daily notes"}
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onDeleteFolder(folder)} variant="destructive">
                 Delete folder
               </DropdownMenuItem>
@@ -279,6 +298,49 @@ export function NoteSidebar({
               <Button type="button" size="icon-xs" variant="outline" onClick={() => onCreateNote(selectedFolderId)} aria-label="Create note" title="New note">
                 <Plus className="h-3.5 w-3.5" />
               </Button>
+              <Button type="button" size="icon-xs" variant="outline" onClick={onOpenToday} aria-label="Open today's note" title="Today's note">
+                <CalendarDays className="h-3.5 w-3.5" />
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" size="icon-xs" variant="outline" aria-label="Templates" title="Templates">
+                    <LayoutTemplate className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-96 w-60 overflow-y-auto">
+                  {templates.length === 0 ? (
+                    <p className="px-2 py-1.5 text-xs text-muted-foreground">No templates yet. Save a note as one; {"{{date}}"} and {"{{title}}"} are filled in.</p>
+                  ) : (
+                    templates.map((template) => (
+                      <DropdownMenuItem key={template.id} onClick={() => onUseTemplate(template)}>
+                        New from {template.name}
+                      </DropdownMenuItem>
+                    ))
+                  )}
+                  {selectedNoteId !== null ? (
+                    <DropdownMenuItem onClick={onSaveAsTemplate}>Save this note as a template</DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                  <p className="px-2 py-1 text-xs text-muted-foreground">Daily notes start from</p>
+                  {[{ id: null, name: "A date heading" }, ...templates].map((template) => (
+                    <DropdownMenuItem key={template.id ?? "none"} onClick={() => onSetDailyTemplate(template.id)}>
+                      <Check className={cn("h-3.5 w-3.5", dailySettings.template_id === template.id ? "opacity-100" : "opacity-0")} />
+                      {template.name}
+                    </DropdownMenuItem>
+                  ))}
+                  {templates.length > 0 ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <p className="px-2 py-1 text-xs text-muted-foreground">Delete a template</p>
+                      {templates.map((template) => (
+                        <DropdownMenuItem key={template.id} variant="destructive" onClick={() => onDeleteTemplate(template)}>
+                          {template.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button type="button" size="icon-xs" variant="outline" onClick={() => onCreateFolder(selectedFolderId)} aria-label="Create folder" title="New folder">
                 <FolderPlus className="h-3.5 w-3.5" />
               </Button>

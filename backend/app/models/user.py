@@ -264,6 +264,12 @@ class UserSettings(TimestampMixin, SQLModel, table=True):
     default_note_folder_id: int | None = Field(
         default=None, foreign_key="note_folders.id", ondelete="SET NULL"
     )
+    daily_note_folder_id: int | None = Field(
+        default=None, foreign_key="note_folders.id", ondelete="SET NULL"
+    )
+    daily_note_template_id: int | None = Field(
+        default=None, foreign_key="note_templates.id", ondelete="SET NULL"
+    )
     email_notifications: bool = Field(default=True)
     processing_notifications: bool = Field(default=True)
     rag_diagnostics_enabled: bool = Field(default=False)

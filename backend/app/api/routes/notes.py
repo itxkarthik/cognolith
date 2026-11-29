@@ -9,12 +9,15 @@ from app.models.user import Message
 from app.schemas.error import StandardErrorResponse
 from app.schemas.graph import GraphAllResponse, GraphNodeResponse, GraphResponse, NoteLinkResponse
 from app.schemas.note import (
+    DailyNoteRequest,
+    DailyNoteSettings,
     FolderCreate,
     FolderResponse,
     FolderUpdate,
     MarkdownImportResult,
     MarkdownImportSkip,
     NoteCreate,
+    NoteFromTemplate,
     NoteList,
     NoteResponse,
     NoteUpdate,
@@ -25,8 +28,11 @@ from app.schemas.note import (
     TagMerge,
     TagResponse,
     TagUpdate,
+    TemplateCreate,
+    TemplateResponse,
+    TemplateUpdate,
 )
-from app.services import markdown_vault
+from app.services import markdown_vault, template_service
 from app.services.note_service import (
     create_folder,
     create_note,
@@ -169,6 +175,98 @@ def read_folders(*, session: SessionDep, current_user: CurrentUser) -> Any:
 )
 def read_tags(*, session: SessionDep, current_user: CurrentUser) -> Any:
     return list_tags(session=session, current_user=current_user)
+
+
+_TEMPLATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Template not found"},
+}
+
+
+@router.get(path="/templates", response_model=list[TemplateResponse], responses=_TEMPLATE_RESPONSES)
+def read_templates(*, session: SessionDep, current_user: CurrentUser) -> Any:
+    return template_service.list_templates(session=session, current_user=current_user)
+
+
+@router.post(path="/templates", response_model=TemplateResponse, responses=_TEMPLATE_RESPONSES)
+def create_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, body: TemplateCreate
+) -> Any:
+    """Save a template; `{{date}}` and `{{title}}` in its content are filled in on use."""
+    return template_service.create_template(
+        session=session, current_user=current_user, payload=body
+    )
+
+
+@router.patch(
+    path="/templates/{template_id}", response_model=TemplateResponse, responses=_TEMPLATE_RESPONSES
+)
+def update_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int, body: TemplateUpdate
+) -> Any:
+    return template_service.update_template(
+        session=session, current_user=current_user, template_id=template_id, payload=body
+    )
+
+
+@router.delete(path="/templates/{template_id}", response_model=Message, responses=_TEMPLATE_RESPONSES)
+def delete_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int
+) -> Any:
+    template_service.delete_template(
+        session=session, current_user=current_user, template_id=template_id
+    )
+    return Message(message="Template deleted")
+
+
+@router.post(
+    path="/templates/{template_id}/notes",
+    response_model=NoteResponse,
+    responses=_TEMPLATE_RESPONSES,
+)
+def create_note_from_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int, body: NoteFromTemplate
+) -> Any:
+    """Create a note from a template, titled `title` or the template's name."""
+    note = template_service.create_note_from_template(
+        session=session, current_user=current_user, template_id=template_id, payload=body
+    )
+    return _to_note_response(note)
+
+
+@router.post(path="/daily", response_model=NoteResponse, responses=_TEMPLATE_RESPONSES)
+def open_daily_note_endpoint(
+    *, response: Response, session: SessionDep, current_user: CurrentUser, body: DailyNoteRequest
+) -> Any:
+    """Open the daily note for `date`, creating it (201) from the daily template if needed."""
+    note, created = template_service.open_daily_note(
+        session=session, current_user=current_user, day=body.date
+    )
+    if created:
+        response.status_code = 201
+    return _to_note_response(note)
+
+
+@router.get(path="/daily/settings", response_model=DailyNoteSettings, responses=_TEMPLATE_RESPONSES)
+def read_daily_settings(*, session: SessionDep, current_user: CurrentUser) -> Any:
+    return template_service.get_daily_settings(session=session, current_user=current_user)
+
+
+@router.patch(
+    path="/daily/settings",
+    response_model=DailyNoteSettings,
+    responses={
+        **_TEMPLATE_RESPONSES,
+        404: {"model": StandardErrorResponse, "description": "Folder or template not found"},
+    },
+)
+def update_daily_settings(
+    *, session: SessionDep, current_user: CurrentUser, body: DailyNoteSettings
+) -> Any:
+    """Choose the daily-notes folder (none: a "Daily" folder) and template (none: a heading)."""
+    return template_service.update_daily_settings(
+        session=session, current_user=current_user, payload=body
+    )
 
 
 @router.get(

@@ -107,12 +107,19 @@ export interface NoteTag {
 	created_at: string;
 }
 
-export interface NoteTemplateData {
-	id: string;
+export interface NoteTemplate {
+	id: number;
 	name: string;
-	description: string;
+	description: string | null;
 	content: string;
-	tags: string[];
+	usage_count: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface DailyNoteSettings {
+	folder_id: number | null;
+	template_id: number | null;
 }
 
 export interface NoteCreate {
