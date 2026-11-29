@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/api/client";
 import type {
 	FolderCreate,
+	MarkdownImportResult,
 	MessageResponse,
 	NoteCreate,
 	NoteFolder,
@@ -109,6 +110,20 @@ export async function deleteTag(id: number): Promise<MessageResponse> {
 
 export async function mergeTag(id: number, intoTagId: number): Promise<NoteTag> {
 	const response = await apiClient.post<NoteTag>(`/notes/tags/${id}/merge`, { into_tag_id: intoTagId });
+	return response.data;
+}
+
+// A zip of Markdown files: one note, a folder with its subfolders, or everything
+export async function exportNotesMarkdown(params: { folder_id?: number; note_id?: number } = {}): Promise<Blob> {
+	const response = await apiClient.get<Blob>("/notes/export", { params, responseType: "blob" });
+	return response.data;
+}
+
+export async function importNotesMarkdown(file: File, folderId: number | null): Promise<MarkdownImportResult> {
+	const formData = new FormData();
+	formData.append("file", file);
+	if (folderId !== null) formData.append("folder_id", String(folderId));
+	const response = await apiClient.post<MarkdownImportResult>("/notes/import", formData);
 	return response.data;
 }
 

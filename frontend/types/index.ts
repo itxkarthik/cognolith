@@ -195,6 +195,14 @@ export interface TrashResponse {
 	documents: TrashItem[];
 }
 
+export interface MarkdownImportResult {
+	notes_created: number;
+	folders_created: number;
+	tags_created: number;
+	skipped_count: number;
+	skipped: { path: string; reason: string }[];
+}
+
 export interface NoteList {
 	data: NoteResponse[];
 	count: number;

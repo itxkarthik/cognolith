@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search, Tag } from "lucide-react";
-import { type DragEvent, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Download, FileText, Folder, FolderOpen, FolderPlus, MoreHorizontal, Plus, Search, Tag, Upload } from "lucide-react";
+import { type DragEvent, useMemo, useRef, useState } from "react";
 
 import {
   Button,
@@ -38,6 +38,8 @@ interface NoteSidebarProps {
   onRecolorTag: (tag: NoteTag) => void;
   onMergeTag: (tag: NoteTag, into: NoteTag) => void;
   onDeleteTag: (tag: NoteTag) => void;
+  onExport: (scope: "all" | "folder" | "note") => void;
+  onImport: (file: File) => void;
 }
 
 const FOLDER_DRAG_TYPE = "application/x-cognolith-folder";
@@ -76,7 +78,10 @@ export function NoteSidebar({
   onRecolorTag,
   onMergeTag,
   onDeleteTag,
+  onExport,
+  onImport,
 }: NoteSidebarProps) {
+  const importInput = useRef<HTMLInputElement>(null);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<number>>(() => new Set());
   const [isRootExpanded, setIsRootExpanded] = useState(true);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
@@ -277,6 +282,43 @@ export function NoteSidebar({
               <Button type="button" size="icon-xs" variant="outline" onClick={() => onCreateFolder(selectedFolderId)} aria-label="Create folder" title="New folder">
                 <FolderPlus className="h-3.5 w-3.5" />
               </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" size="icon-xs" variant="outline" aria-label="Export as Markdown" title="Export as Markdown">
+                    <Download className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem onClick={() => onExport("all")}>Export all notes</DropdownMenuItem>
+                  {selectedFolderId !== null ? (
+                    <DropdownMenuItem onClick={() => onExport("folder")}>Export this folder</DropdownMenuItem>
+                  ) : null}
+                  {selectedNoteId !== null ? (
+                    <DropdownMenuItem onClick={() => onExport("note")}>Export this note</DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="outline"
+                onClick={() => importInput.current?.click()}
+                aria-label="Import Markdown (.zip or .md)"
+                title="Import Markdown (.zip or .md)"
+              >
+                <Upload className="h-3.5 w-3.5" />
+              </Button>
+              <input
+                ref={importInput}
+                type="file"
+                accept=".zip,.md,.markdown"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) onImport(file);
+                }}
+              />
             </div>
           </div>
 

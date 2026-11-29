@@ -12,6 +12,8 @@ import { toast } from "sonner";
 import {
   deleteFolder,
   deleteTag,
+  exportNotesMarkdown,
+  importNotesMarkdown,
   listNotes,
   mergeTag,
   saveNoteVersion,
@@ -438,6 +440,45 @@ export default function NotesPage() {
     [filters.tagId, organize, retagDrafts, setTagFilter]
   );
 
+  const handleExport = useCallback(
+    async (scope: "all" | "folder" | "note") => {
+      try {
+        const params =
+          scope === "note" && selectedNoteId !== undefined
+            ? { note_id: selectedNoteId }
+            : scope === "folder" && filters.folderId !== null
+              ? { folder_id: filters.folderId }
+              : {};
+        const blob = await exportNotesMarkdown(params);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `cognolith-notes-${new Date().toISOString().slice(0, 10)}.zip`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : "The export failed.");
+      }
+    },
+    [filters.folderId, selectedNoteId]
+  );
+
+  const handleImport = useCallback(
+    (file: File) => {
+      void organize(async () => {
+        const result = await importNotesMarkdown(file, filters.folderId);
+        const skipped = result.skipped_count ? `, ${result.skipped_count} skipped` : "";
+        toast(`Imported ${result.notes_created} ${result.notes_created === 1 ? "note" : "notes"}${skipped}`, {
+          description: result.skipped
+            .slice(0, 5)
+            .map((item) => `${item.path}: ${item.reason}`)
+            .join("\n") || undefined,
+        });
+      }, "The import failed.");
+    },
+    [filters.folderId, organize]
+  );
+
   const selectedFolderName = useMemo(() => {
     if (filters.folderId === null) {
       return "All notes";
@@ -522,6 +563,8 @@ export default function NotesPage() {
           onRecolorTag={handleRecolorTag}
           onMergeTag={handleMergeTag}
           onDeleteTag={handleDeleteTag}
+          onExport={(scope) => void handleExport(scope)}
+          onImport={handleImport}
         />
 
         <div className="relative min-h-0 border-r border-border bg-background">

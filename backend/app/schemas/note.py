@@ -107,6 +107,20 @@ class TagMerge(BaseModel):
     into_tag_id: int
 
 
+class MarkdownImportSkip(BaseModel):
+    path: str
+    reason: str
+
+
+class MarkdownImportResult(BaseModel):
+    notes_created: int
+    folders_created: int
+    tags_created: int
+    skipped_count: int
+    # The first 100 skipped files and why
+    skipped: list[MarkdownImportSkip]
+
+
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     content: str = Field(min_length=1)

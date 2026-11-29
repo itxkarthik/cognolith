@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
 from app.api.deps import CurrentUser, SessionDep
 from app.models.note import Notes
@@ -11,6 +12,8 @@ from app.schemas.note import (
     FolderCreate,
     FolderResponse,
     FolderUpdate,
+    MarkdownImportResult,
+    MarkdownImportSkip,
     NoteCreate,
     NoteList,
     NoteResponse,
@@ -23,6 +26,7 @@ from app.schemas.note import (
     TagResponse,
     TagUpdate,
 )
+from app.services import markdown_vault
 from app.services.note_service import (
     create_folder,
     create_note,
@@ -165,6 +169,71 @@ def read_folders(*, session: SessionDep, current_user: CurrentUser) -> Any:
 )
 def read_tags(*, session: SessionDep, current_user: CurrentUser) -> Any:
     return list_tags(session=session, current_user=current_user)
+
+
+@router.get(
+    path="/export",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/zip": {}}, "description": "A zip of Markdown files"},
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Note or folder not found"},
+    },
+)
+def export_notes_markdown(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    folder_id: int | None = None,
+    note_id: int | None = None,
+) -> Response:
+    """Download one note, a folder (with its subfolders) or every note as Markdown."""
+    data = markdown_vault.export_markdown(
+        session=session, current_user=current_user, folder_id=folder_id, note_id=note_id
+    )
+    filename = markdown_vault.export_filename(datetime.now(UTC))
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    path="/import",
+    response_model=MarkdownImportResult,
+    responses={
+        400: {"model": StandardErrorResponse, "description": "Not a usable archive"},
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Folder not found"},
+    },
+)
+def import_notes_markdown(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+    folder_id: int | None = Form(default=None),
+) -> Any:
+    """
+    Import a .zip of Markdown files (an Obsidian vault, say) or one .md file. Folders
+    in the zip become folders, front-matter `title` and `tags` are used, and
+    [[wiki links]] become note links.
+    """
+    report = markdown_vault.import_markdown(
+        session=session,
+        current_user=current_user,
+        data=file.file.read(),  # the request body limit already bounds the size
+        filename=file.filename or "",
+        folder_id=folder_id,
+    )
+    return MarkdownImportResult(
+        notes_created=report.notes_created,
+        folders_created=report.folders_created,
+        tags_created=report.tags_created,
+        skipped_count=report.skipped_count,
+        skipped=[MarkdownImportSkip(path=path, reason=reason) for path, reason in report.skipped],
+    )
 
 
 @router.get(
