@@ -56,7 +56,7 @@ export function DocumentUpload({ onSuccess }: DocumentUploadProps) {
       <div>
         <p className="text-xs text-muted-foreground">Upload</p>
         <h2 className="mt-2 text-2xl font-bold text-foreground">Add a new document</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Supported formats: PDF, DOCX, Markdown, and TXT.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Supported formats: PDF, DOCX, PPTX, EPUB, HTML, CSV, Markdown, TXT, and images (PNG, JPG, WebP), whose text is recognised.</p>
       </div>
 
       <div className="space-y-2">
@@ -65,7 +65,7 @@ export function DocumentUpload({ onSuccess }: DocumentUploadProps) {
           <input
             id="document-file"
             type="file"
-            accept=".pdf,.docx,.md,.txt,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".pdf,.docx,.pptx,.epub,.html,.htm,.csv,.md,.txt,.png,.jpg,.jpeg,.webp"
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null);
             }}

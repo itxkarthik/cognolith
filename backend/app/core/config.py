@@ -187,6 +187,7 @@ class Settings(BaseSettings):
     UPLOAD_DIR: Path = Path("./uploads")
     MAX_FILE_SIZE: int = 1024 * 1024 * 10  # 10 MB
     UPLOAD_CHUNK_SIZE: int = 64 * 1024
+    # Limits for every zip-based upload (DOCX, PPTX, EPUB), not just DOCX
     MAX_DOCX_ENTRIES: int = 2_000
     MAX_DOCX_UNCOMPRESSED_SIZE: int = 50 * 1024 * 1024
     MAX_DOCX_ENTRY_SIZE: int = 20 * 1024 * 1024
@@ -194,7 +195,14 @@ class Settings(BaseSettings):
     MAX_REQUEST_BODY_SIZE: int = (
         1024 * 1024 * 15
     )  # 15 MB (slightly larger than max file to allow form overhead)
-    ALLOWED_EXTENSIONS: list[str] = [".pdf", ".md", ".docx", ".txt"]
+    ALLOWED_EXTENSIONS: list[str] = [
+        ".pdf", ".md", ".docx", ".txt", ".html", ".htm", ".epub", ".pptx", ".csv",
+        ".png", ".jpg", ".jpeg", ".webp",
+    ]  # fmt: skip
+    # Images, and PDFs with no text layer, need the tesseract (and pdftoppm) programs
+    OCR_MAX_PAGES: int = 20
+    OCR_MAX_PIXELS: int = 40_000_000
+    OCR_TIMEOUT_SECONDS: float = 60.0
 
     # Google Drive backups
     GOOGLE_DRIVE_CLIENT_ID: str | None = None
