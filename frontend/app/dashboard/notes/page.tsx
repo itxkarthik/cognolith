@@ -684,7 +684,7 @@ function NotesWorkspace() {
           onSetDailyFolder={(folderId) => changeDailySettings({ folder_id: folderId })}
         />
 
-        <div className="relative min-h-0 border-r border-border bg-background">
+        <div className="relative min-h-0 border-border bg-background xl:border-r">
           {(isLoading || isVaultLoading || isCreatingNote) && !selectedNote ? (
             <div className="absolute inset-x-0 top-0 z-10 border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">
               Loading vault...

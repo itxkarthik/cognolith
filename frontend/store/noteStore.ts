@@ -18,6 +18,7 @@ import {
 	listTags as listTagsRequest,
 	restoreNoteVersion as restoreNoteVersionRequest,
 	updateNote as updateNoteRequest,
+	withQueuedEdits,
 	type ListNotesParams,
 } from "@/lib/api/notes";
 import type {
@@ -191,7 +192,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	fetchNoteById: async (id) => {
 		set({ isLoading: true, error: null });
 		try {
-			const note = await getNoteById(id);
+			const [note] = await withQueuedEdits([await getNoteById(id)]);
 			set({ selectedNote: note, isLoading: false });
 		} catch (error) {
 			set({

@@ -1,4 +1,5 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { IBM_Plex_Mono } from "next/font/google";
 
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
@@ -22,8 +23,15 @@ export const metadata: Metadata = {
   icons: {
     icon: [{ url: "/favicon.png", type: "image/png" }],
     shortcut: "/favicon.png",
-    apple: "/favicon.png",
+    apple: "/icons/apple-touch-icon.png",
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F9F3E8" },
+    { media: "(prefers-color-scheme: dark)", color: "#121010" },
+  ],
 };
 
 export default function RootLayout({
@@ -35,6 +43,12 @@ export default function RootLayout({
     <html lang="en" className={cn(ibmPlexMono.variable, "font-sans")} suppressHydrationWarning>
       <body className={cn(ibmPlexMono.variable, "bg-background font-sans antialiased")}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          {process.env.NODE_ENV === "production" ? (
+            // Dev builds change on every edit; a worker there would serve stale files
+            <Script id="service-worker" strategy="afterInteractive">
+              {`if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});`}
+            </Script>
+          ) : null}
           <AuthBootstrap />
           <OfflineIndicator />
           <Toaster />

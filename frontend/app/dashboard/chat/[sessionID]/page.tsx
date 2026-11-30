@@ -144,7 +144,7 @@ export default function ChatSessionPage() {
 
   return (
     <div className="space-y-4">
-      <section className="border border-border bg-background p-6">
+      <section className="border border-border bg-background p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <Link href="/dashboard/chat" className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
@@ -164,7 +164,7 @@ export default function ChatSessionPage() {
                 <input value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onBlur={(event) => event.currentTarget.form?.requestSubmit()} onKeyDown={(event) => { if (event.key === "Escape") setTitleDraft(null); }} maxLength={255} autoFocus aria-label="Chat title" className="w-full border border-border bg-background px-2 py-1 text-2xl font-bold text-foreground" />
               </form>
             ) : (
-              <h1 className="mt-2 text-3xl font-bold text-foreground">
+              <h1 className="mt-2 break-words text-2xl font-bold text-foreground sm:text-3xl">
                 <button type="button" disabled={!activeSession} onClick={() => setTitleDraft(activeSession?.title ?? "")} title="Rename" className="text-left hover:underline">
                   {activeSession?.title || `Session ${sessionId}`}
                 </button>

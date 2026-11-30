@@ -216,3 +216,18 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #a6a3a3;
 }
+
+/* Phones: iOS Safari zooms the page into any field under 16px when it is focused,
+   and the editor's desktop padding leaves little room for text */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+
+  .cm-content {
+    padding: 12px !important;
+  }
+}

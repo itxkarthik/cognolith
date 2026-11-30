@@ -1,4 +1,6 @@
 import { apiClient } from "@/lib/api/client";
+import { requestQueue } from "@/lib/utils/requestQueue";
+import { useAuthStore } from "@/store/authStore";
 import type {
 	FolderCreate,
 	DailyNoteSettings,
@@ -24,9 +26,38 @@ export interface ListNotesParams {
 	limit?: number;
 }
 
+/**
+ * Edits made offline wait in the queue while reads can come from the offline cache, which
+ * holds the server's older copy. Shown without them, the next keystroke would save over
+ * them, so notes shown for editing carry their queued edit. Conflict checks need the
+ * server's own copy and use getNoteById as it is.
+ */
+export async function withQueuedEdits<T extends NoteResponse>(notes: T[]): Promise<T[]> {
+	const ownerId = useAuthStore.getState().user?.id;
+	if (ownerId === undefined) return notes;
+	await requestQueue.ready();
+	const edits = new Map<string, Record<string, unknown>>();
+	for (const request of requestQueue.getAll()) {
+		const { data } = request;
+		if (request.method === "PATCH" && request.ownerId === ownerId && data && typeof data === "object" && !Array.isArray(data)) {
+			edits.set(request.url, data as Record<string, unknown>);
+		}
+	}
+	if (edits.size === 0) return notes;
+	return notes.map((note) => {
+		const edit = edits.get(`/notes/${note.id}`);
+		if (!edit) return note;
+		// The revision stays the server's: the queued save still names the one it was based on
+		const fields = { ...edit };
+		delete fields.expected_revision;
+		delete fields.client_request_id;
+		return { ...note, ...fields };
+	});
+}
+
 export async function listNotes(params: ListNotesParams = {}): Promise<NoteList> {
 	const response = await apiClient.get<NoteList>("/notes/", { params });
-	return response.data;
+	return { ...response.data, data: await withQueuedEdits(response.data.data ?? []) };
 }
 
 export async function getNoteById(id: number): Promise<NoteResponse> {
