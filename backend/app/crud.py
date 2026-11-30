@@ -79,11 +79,15 @@ def create_refresh_token(
     raw_token: str,
     expires_delta: timedelta,
     family_id: str | None = None,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
 ) -> RefreshToken:
     db_token = RefreshToken(
         user_id=user_id,
         hashed_token=hash_refresh_token(raw_token),
         expires_at=datetime.now(UTC) + expires_delta,
+        user_agent=user_agent[:255] if user_agent else None,
+        ip_address=ip_address[:45] if ip_address else None,
     )
     if family_id is not None:
         db_token.family_id = family_id
@@ -159,6 +163,18 @@ def revoke_refresh_token_family(*, session: Session, family_id: str) -> None:
         RefreshToken.family_id == family_id, col(RefreshToken.revoked).is_(False)
     )
     _revoke_refresh_tokens(session=session, tokens=session.exec(statement).all())
+
+
+def revoke_user_refresh_token_family(*, session: Session, user_id: int, family_id: str) -> bool:
+    """Revoke one of this user's sessions; False when it has no live token."""
+    statement = select(RefreshToken).where(
+        RefreshToken.user_id == user_id,
+        RefreshToken.family_id == family_id,
+        col(RefreshToken.revoked).is_(False),
+    )
+    tokens = session.exec(statement).all()
+    _revoke_refresh_tokens(session=session, tokens=tokens)
+    return bool(tokens)
 
 
 def revoke_all_user_refresh_tokens(*, session: Session, user_id: int) -> None:

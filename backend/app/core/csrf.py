@@ -33,6 +33,7 @@ CSRF_EXEMPT_PATHS: set[str] = {
     "/redoc",
     "/openapi.json",
     "/api/v1/login/access-token",
+    "/api/v1/login/2fa",
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",
@@ -46,6 +47,7 @@ CSRF_EXEMPT_PATHS: set[str] = {
 # before signing in, so these are protected by an Origin check instead.
 ORIGIN_CHECKED_PATHS: set[str] = {
     "/api/v1/login/access-token",
+    "/api/v1/login/2fa",
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",

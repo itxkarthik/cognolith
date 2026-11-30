@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, ClassVar, Optional
 from uuid import UUID, uuid4
 
 from pydantic import field_validator
-from sqlalchemy import DateTime, text
+from sqlalchemy import BigInteger, DateTime, LargeBinary, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlmodel import CheckConstraint, Column, Field, Index, Relationship, SQLModel, desc
@@ -138,6 +138,17 @@ class User(PortableIdMixin, TimestampMixin, UserBase, SQLModel, table=True):
     # Embedded in every access token; bumping it rejects all earlier tokens at once
     # (password change, email change, log out everywhere)
     token_version: int = Field(default=0, nullable=False)
+    # Two-factor sign-in. The secret is Fernet-encrypted and set during setup, before
+    # totp_enabled; the last accepted time step stops a code being used twice;
+    # recovery codes are SHA-256 hashes, each removed once used.
+    totp_secret: bytes | None = Field(default=None, sa_column=Column(LargeBinary, nullable=True))
+    totp_enabled: bool = Field(default=False, nullable=False)
+    totp_last_counter: int | None = Field(
+        default=None, sa_column=Column(BigInteger, nullable=True)
+    )
+    totp_recovery_codes: list[str] | None = Field(
+        default=None, sa_column=Column(JSONB, nullable=True)
+    )
 
     # Relationships
     settings: "UserSettings" = Relationship(
@@ -336,6 +347,9 @@ class RefreshToken(TimestampMixin, SQLModel, table=True):
     # token can revoke every descendant of it.
     family_id: str = Field(default_factory=lambda: uuid4().hex, nullable=False, max_length=32)
     revoked_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
+    # The device that signed in, shown in the session list
+    user_agent: str | None = Field(default=None, max_length=255)
+    ip_address: str | None = Field(default=None, max_length=45)
 
     user: User = Relationship()
 
@@ -384,6 +398,8 @@ class TokenPayload(SQLModel):
     jti: str | None = None
     # Absent from tokens issued before token versioning, which count as version 0
     ver: int = 0
+    # The sign-in session (refresh-token family); revoking it rejects this token too
+    fam: str | None = None
 
 
 class NewPassword(SQLModel):

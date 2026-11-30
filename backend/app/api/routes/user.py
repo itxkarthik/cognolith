@@ -54,7 +54,7 @@ from app.services.email_service import (
     EmailDeliveryError,
     send_email_change_code,
     send_password_reset_code,
-    send_security_notice,
+    send_security_notice_quietly,
     send_verification_email,
 )
 from app.services.email_verification_service import (
@@ -213,7 +213,9 @@ def _start_fresh_session(
     token for a bearer client, which can't read it from the cookies; the refresh
     token stays cookie-only, as at login.
     """
-    token_pair = auth_service.create_token_pair(session=session, user=user)
+    token_pair = auth_service.create_token_pair(
+        session=session, user=user, client=auth_service.client_info(request)
+    )
     set_auth_cookies(
         response,
         token_pair.access_token,
@@ -497,7 +499,9 @@ def verify_email(
             status_code=status.HTTP_400_BAD_REQUEST,
         ) from exc
 
-    token_pair = auth_service.create_token_pair(session=session, user=user)
+    token_pair = auth_service.create_token_pair(
+        session=session, user=user, client=auth_service.client_info(request)
+    )
     set_auth_cookies(response, token_pair.access_token, token_pair.refresh_token)
     return Token(access_token=token_pair.access_token, token_type=token_pair.token_type)
 
@@ -618,7 +622,7 @@ def confirm_password_reset(
     auth_service.end_all_sessions(session=session, user=user)
     session.commit()
     background_tasks.add_task(
-        _notify,
+        send_security_notice_quietly,
         recipient=user.email,
         subject=f"Your {settings.PROJECT_NAME} password was reset",
         body="Your password was just reset, and every device was signed out.",
@@ -713,7 +717,7 @@ def confirm_email_change(
     access_token = _start_fresh_session(
         request=request, response=response, session=session, user=current_user
     )
-    _notify(
+    send_security_notice_quietly(
         recipient=previous_email,
         subject=f"Your {settings.PROJECT_NAME} email address was changed",
         body=f"The email address on your account was changed to {mask_email(new_email)}.",
@@ -811,14 +815,6 @@ def _check_code(*, session: SessionDep, user: User, code: str, address: str) -> 
         ) from exc
 
 
-def _notify(*, recipient: str, subject: str, body: str, recipient_name: str | None) -> None:
-    """Security notices are best effort; a delivery failure must not undo the change."""
-    try:
-        send_security_notice(
-            recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
-        )
-    except EmailDeliveryError:
-        logger.warning("Security notice could not be delivered")
 
 
 @router.get(

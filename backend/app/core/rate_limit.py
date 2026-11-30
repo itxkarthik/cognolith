@@ -51,6 +51,7 @@ limiter = Limiter(
 
 
 _login_email_limit = parse(settings.LOGIN_EMAIL_RATE_LIMIT)
+_guessing_alert_limit = parse("1/15minutes")
 
 
 def hit_login_email_limit(email: str) -> bool:
@@ -63,3 +64,10 @@ def hit_login_email_limit(email: str) -> bool:
     if not limiter.enabled:
         return True
     return limiter.limiter.hit(_login_email_limit, "login-email", email.strip().lower())
+
+
+def hit_guessing_alert_limit(email: str) -> bool:
+    """One "someone is guessing your codes" email per window, however long they keep at it."""
+    if not limiter.enabled:
+        return True
+    return limiter.limiter.hit(_guessing_alert_limit, "guessing-alert", email.strip().lower())

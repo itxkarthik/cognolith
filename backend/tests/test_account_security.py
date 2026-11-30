@@ -107,7 +107,7 @@ def test_bearer_clients_get_a_new_access_token_after_credential_changes(
     monkeypatch.setattr(
         "app.api.routes.user.send_email_change_code", lambda *, code, **_: sent.append(code)
     )
-    monkeypatch.setattr("app.api.routes.user.send_security_notice", lambda **_: None)
+    monkeypatch.setattr("app.services.email_service.send_security_notice", lambda **_: None)
     _create_user(session)
     old = _bearer_sign_in()
 

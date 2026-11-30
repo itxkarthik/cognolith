@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import { Button, Card, CardContent, Input, Label } from "@/components/ui";
-import { getCurrentUser, login } from "@/lib/api/auth";
+import { completeTwoFactorLogin, getCurrentUser, login, twoFactorChallengeFrom } from "@/lib/api/auth";
 import { APIRequestError } from "@/lib/api/client";
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
 import { useAuthStore } from "@/store/authStore";
@@ -18,6 +18,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set once the password is right and the account needs a code too
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     if (hasHydrated && isAuthenticated) {
@@ -30,13 +33,19 @@ export default function LoginPage() {
     setError(null);
     setIsSubmitting(true);
     try {
-      await login({ email, password });
+      if (challenge) await completeTwoFactorLogin(challenge, code.trim());
+      else await login({ email, password });
       const user = await getCurrentUser();
       setAuth({ user });
       router.push("/dashboard");
     } catch (err) {
       if (err instanceof APIRequestError && err.errorCode === "email_not_verified") {
         router.push(`/auth/verify-email?email=${encodeURIComponent(email)}`);
+        return;
+      }
+      const issued = twoFactorChallengeFrom(err);
+      if (issued) {
+        setChallenge(issued);
         return;
       }
       setError(err instanceof Error ? err.message : "Unable to login.");
@@ -54,7 +63,29 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-muted-foreground">Access your personal knowledge workspace.</p>
 
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
-            <div className="space-y-2">
+            {challenge ? (
+              <div className="space-y-2">
+                <Label htmlFor="login-code">Authentication code</Label>
+                <Input
+                  id="login-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  autoComplete="one-time-code"
+                  inputMode="text"
+                  autoFocus
+                  required
+                  maxLength={20}
+                  placeholder="123456"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Enter the 6-digit code from your authenticator app, or one of your recovery codes.{" "}
+                  <button type="button" onClick={() => { setChallenge(null); setCode(""); setError(null); }} className="underline underline-offset-4">
+                    Start over
+                  </button>
+                </p>
+              </div>
+            ) : null}
+            <div className={challenge ? "hidden" : "space-y-2"}>
               <Label htmlFor="login-email">Email address</Label>
               <Input
                 id="login-email"
@@ -66,7 +97,7 @@ export default function LoginPage() {
                 placeholder="name@example.com"
               />
             </div>
-            <div className="space-y-2">
+            <div className={challenge ? "hidden" : "space-y-2"}>
               <div className="flex items-center justify-between">
                 <Label htmlFor="login-password">Password</Label>
                 <Link href="/auth/forgot-password" className="text-xs text-muted-foreground underline underline-offset-4">
@@ -91,7 +122,7 @@ export default function LoginPage() {
             ) : null}
 
             <Button type="submit" disabled={isSubmitting} className="w-full">
-              {isSubmitting ? <LoadingSpinner /> : "Sign in"}
+              {isSubmitting ? <LoadingSpinner /> : challenge ? "Verify" : "Sign in"}
             </Button>
           </form>
 

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class EmailDeliveryError(RuntimeError):
@@ -122,6 +125,18 @@ def send_security_notice(
             recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
         )
     )
+
+
+def send_security_notice_quietly(
+    *, recipient: str, subject: str, body: str, recipient_name: str | None = None
+) -> None:
+    """Security notices are best effort; a delivery failure must not undo the change."""
+    try:
+        send_security_notice(
+            recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
+        )
+    except EmailDeliveryError:
+        logger.warning("Security notice could not be delivered")
 
 
 def _deliver(message: EmailMessage) -> None:

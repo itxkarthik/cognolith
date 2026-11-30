@@ -22,7 +22,7 @@ def mail(monkeypatch) -> dict[str, list]:
         lambda *, recipient, code, recipient_name=None: sent["codes"].append((recipient, code)),
     )
     monkeypatch.setattr(
-        "app.api.routes.user.send_security_notice",
+        "app.services.email_service.send_security_notice",
         lambda *, recipient, subject, body, recipient_name=None: sent["notices"].append(subject),
     )
     monkeypatch.setattr(
@@ -90,7 +90,9 @@ def test_resetting_changes_the_password_and_signs_out_everywhere(
     assert signed_in.get("/api/v1/users/me").status_code == 401  # the old session is gone
     assert _login(TestClient(app), OLD_PASSWORD) != 200
     assert _login(TestClient(app), NEW_PASSWORD) == 200
-    assert len(mail["notices"]) == 1
+    assert [notice for notice in mail["notices"] if not notice.startswith("New sign-in")] == [
+        "Your Cognolith password was reset"
+    ]
     assert _confirm(code, "another-password") == 400  # a code works once
 
 
