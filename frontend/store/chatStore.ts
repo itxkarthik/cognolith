@@ -8,7 +8,7 @@ import {
 	type ConvertChatToNotePayload,
 	type ListChatSessionsParams,
 } from "@/lib/api/chat";
-import { cancelStreamingMessage, retryChatMessage, streamChatMessage, type ChatStreamEvent } from "@/lib/api/stream";
+import { cancelStreamingMessage, editChatMessage, retryChatMessage, streamChatMessage, type ChatStreamEvent } from "@/lib/api/stream";
 import type {
 	ChatCreate,
 	ChatMessageResponse,
@@ -39,7 +39,8 @@ interface ChatState {
 	fetchSessions: (params?: ListChatSessionsParams) => Promise<void>;
 	fetchSessionById: (sessionId: number) => Promise<void>;
 	createSession: (payload?: ChatCreate) => Promise<ChatResponse>;
-	sendMessage: (sessionId: number, content: string) => Promise<ChatMessageResponse>;
+	// editOf: the question to replace, together with everything after it
+	sendMessage: (sessionId: number, content: string, editOf?: number) => Promise<ChatMessageResponse>;
 	cancelMessage: (sessionId: number) => Promise<void>;
 	retryMessage: (sessionId: number, messageId: number) => Promise<ChatMessageResponse>;
 	saveSessionAsNote: (sessionId: number, payload?: ConvertChatToNotePayload) => Promise<NoteResponse>;
@@ -100,6 +101,9 @@ function replaceMessage(messages: ChatMessageResponse[], message: ChatMessageRes
 	return found ? messages.map((item) => item.id === message.id ? message : item) : [...messages, message];
 }
 
+// Only the newest session list request may update the store
+let latestSessionsRequest = 0;
+
 export const useChatStore = create<ChatState>((set, get) => ({
 	sessions: [],
 	total: 0,
@@ -113,12 +117,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
 	error: null,
 
 	fetchSessions: async (params = {}) => {
+		const request = ++latestSessionsRequest;
 		set({ isLoading: true, error: null });
 		try {
 			const response = await listChatSessions({
 				skip: params.skip ?? 0,
 				limit: params.limit ?? 30,
+				search: params.search,
 			});
+			if (request !== latestSessionsRequest) return; // a newer search replaced this one
 
 			// The list carries no messages, so the open session is left as loaded
 			set({
@@ -127,6 +134,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				isLoading: false,
 			});
 		} catch (error) {
+			if (request !== latestSessionsRequest) return;
 			set({
 				isLoading: false,
 				error: error instanceof Error ? error.message : "Failed to load chat sessions.",
@@ -169,7 +177,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		}
 	},
 
-	sendMessage: async (sessionId, content) => {
+	sendMessage: async (sessionId, content, editOf) => {
 		if (isChatRequestPending(get().pendingMessageRequests, sessionId)) {
 			throw new Error("A message is already being processed for this session.");
 		}
@@ -217,6 +225,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				if (event.type === "generation_started") {
 					started = true;
 					messages = messages.filter((item) => item.id !== optimisticUserMessage.id);
+					// The server deleted the edited question and what followed it
+					if (editOf !== undefined) messages = messages.filter((item) => item.id < editOf);
 					messages = replaceMessage(replaceMessage(messages, event.user_message), event.assistant_message);
 					return { selectedSession: { ...state.selectedSession, messages }, streamingMessageId: event.assistant_message.id };
 				}
@@ -242,7 +252,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		};
 
 		try {
-			await streamChatMessage(sessionId, normalizedContent, { signal: controller.signal, onEvent: applyEvent });
+			const options = { signal: controller.signal, onEvent: applyEvent };
+			await (editOf === undefined
+				? streamChatMessage(sessionId, normalizedContent, options)
+				: editChatMessage(sessionId, editOf, normalizedContent, options));
 			if (notStartedError) throw new Error(notStartedError);
 			if (!finalMessage) {
 				const refreshed = await getChatSessionById(sessionId);

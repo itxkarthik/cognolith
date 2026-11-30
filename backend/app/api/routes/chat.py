@@ -2,8 +2,8 @@ import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser, SessionDep
@@ -14,14 +14,17 @@ from app.schemas.chat import (
     ChatMessageResponse,
     ChatResponse,
     ChatSessionSummary,
+    ChatSessionUpdate,
     ChatSources,
 )
 from app.schemas.error import StandardErrorResponse
 from app.schemas.note import NoteResponse
 from app.services.chat_generation import (
+    editable_question,
     ensure_no_active_generation,
     ensure_retryable,
     generation_coordinator,
+    stream_edited_reply,
     stream_new_reply,
     stream_retry_reply,
     with_sse_keepalive,
@@ -29,9 +32,12 @@ from app.services.chat_generation import (
 from app.services.chat_service import (
     convert_chat_to_note,
     create_chat_session,
+    delete_chat_session,
+    export_chat_markdown,
     get_chat_session_by_id,
     list_chat_sessions,
     send_message_and_get_response,
+    update_chat_session,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,6 +105,7 @@ def _to_chat_response(chat_session: ChatSession) -> ChatResponse:
         description=chat_session.description,
         is_archived=chat_session.is_archived,
         is_pinned=chat_session.is_pinned,
+        llm_model=chat_session.llm_model,
         last_message_at=chat_session.last_message_at,
         created_at=chat_session.created_at,
         updated_at=chat_session.updated_at,
@@ -171,12 +178,14 @@ def list_chat_sessions_endpoint(
     current_user: CurrentUser,
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
+    search: str | None = Query(default=None, max_length=200),
 ) -> Any:
     sessions, count = list_chat_sessions(
         session=session,
         current_user=current_user,
         skip=skip,
         limit=limit,
+        search=search,
     )
     has_more = (skip + limit) < count
     return ChatSessionListResponse(
@@ -206,6 +215,39 @@ def get_chat_session_endpoint(
         chat_session_id=session_id,
     )
     return _to_chat_response(chat_session)
+
+
+@router.patch(path="/sessions/{session_id}", response_model=ChatResponse)
+def update_chat_session_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, session_id: int, body: ChatSessionUpdate
+) -> Any:
+    """Rename, pin, archive or choose the model of a chat."""
+    chat_session = update_chat_session(
+        session=session, current_user=current_user, chat_session_id=session_id, payload=body
+    )
+    return _to_chat_response(chat_session)
+
+
+@router.delete(path="/sessions/{session_id}", status_code=204)
+def delete_chat_session_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, session_id: int
+) -> Response:
+    delete_chat_session(session=session, current_user=current_user, chat_session_id=session_id)
+    return Response(status_code=204)
+
+
+@router.get(path="/sessions/{session_id}/export", response_class=PlainTextResponse)
+def export_chat_session_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, session_id: int
+) -> PlainTextResponse:
+    markdown = export_chat_markdown(
+        session=session, current_user=current_user, chat_session_id=session_id
+    )
+    return PlainTextResponse(
+        markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="chat-{session_id}.md"'},
+    )
 
 
 @router.post(
@@ -295,6 +337,35 @@ def cancel_message_endpoint(
     if not generation_coordinator.cancel(message_id):
         raise HTTPException(status_code=409, detail="This reply is not currently generating.")
     return {"message": "Cancellation requested."}
+
+
+@router.post(path="/sessions/{session_id}/messages/{message_id}/edit/stream")
+def edit_message_endpoint(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    session_id: int,
+    message_id: int,
+    body: ChatMessageCreate,
+) -> StreamingResponse:
+    """Replace a question and everything after it, then stream the new answer (SSE as above)."""
+    if current_user.id is None:
+        raise ValueError("Authenticated user has no id")
+    get_chat_session_by_id(session=session, current_user=current_user, chat_session_id=session_id)
+    editable_question(session=session, chat_session_id=session_id, message_id=message_id)
+    ensure_no_active_generation(session_id)
+    return StreamingResponse(
+        _stream_generated_chat_response(
+            stream_edited_reply(
+                user_id=current_user.id,
+                session_id=session_id,
+                message_id=message_id,
+                content=body.content,
+            )
+        ),
+        media_type="text/event-stream",
+        headers=SSE_RESPONSE_HEADERS,
+    )
 
 
 @router.post(path="/sessions/{session_id}/messages/{message_id}/retry/stream")

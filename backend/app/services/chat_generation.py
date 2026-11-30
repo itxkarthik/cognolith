@@ -160,6 +160,35 @@ def create_generation_messages(
     return user_message, assistant, cancellation
 
 
+def editable_question(*, session: Session, chat_session_id: int, message_id: int) -> ChatMessages:
+    """The user message being edited, or 404."""
+    message = session.get(ChatMessages, message_id)
+    if message is None or message.session_id != chat_session_id or message.role != ChatRole.user:
+        raise HTTPException(status_code=404, detail="User message not found")
+    return message
+
+
+def create_edited_messages(
+    *, session: Session, user: User, chat_session: ChatSession, message_id: int, content: str
+) -> tuple[ChatMessages, ChatMessages, Event]:
+    """
+    Replace a question and everything after it with the edited question. Deleting
+    in the claim's transaction means a lost race leaves the chat as it was.
+    """
+    if chat_session.id is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    editable_question(session=session, chat_session_id=chat_session.id, message_id=message_id)
+    # Message ids grow with time, so these are the question and every later message
+    session.exec(
+        delete(ChatMessages).where(
+            col(ChatMessages.session_id) == chat_session.id, col(ChatMessages.id) >= message_id
+        )
+    )
+    return create_generation_messages(
+        session=session, user=user, chat_session=chat_session, content=content
+    )
+
+
 def ensure_retryable(
     *, session: Session, chat_session: ChatSession, failed_message_id: int
 ) -> ChatMessages:
@@ -449,6 +478,25 @@ def stream_new_reply(*, user_id: int, session_id: int, content: str) -> AsyncGen
     return stream_chat_generation(user_id=user_id, session_id=session_id, begin=begin)
 
 
+def stream_edited_reply(
+    *, user_id: int, session_id: int, message_id: int, content: str
+) -> AsyncGenerator[str, None]:
+    """Answer an edited question, dropping it and what followed it."""
+
+    def begin(
+        session: Session, user: User, chat_session: ChatSession
+    ) -> tuple[ChatMessages, ChatMessages, Event]:
+        return create_edited_messages(
+            session=session,
+            user=user,
+            chat_session=chat_session,
+            message_id=message_id,
+            content=content,
+        )
+
+    return stream_chat_generation(user_id=user_id, session_id=session_id, begin=begin)
+
+
 def stream_retry_reply(
     *, user_id: int, session_id: int, failed_message_id: int
 ) -> AsyncGenerator[str, None]:
@@ -564,10 +612,15 @@ def _load_reply_context(*, user_id: int, session_id: int, question_id: int) -> _
             .limit(HISTORY_SCAN_LIMIT)
         ).all()
         preferences = session.get(UserSettings, user_id)
+        chat_session = session.get(ChatSession, session_id)
         return _ReplyContext(
             history=build_conversation_history(list(reversed(recent_rows))),
             diagnostics_enabled=bool(preferences and preferences.rag_diagnostics_enabled),
-            llm_config=resolve_llm_config(session=session, user_id=user_id),
+            llm_config=resolve_llm_config(
+                session=session,
+                user_id=user_id,
+                model=chat_session.llm_model if chat_session else None,
+            ),
         )
 
 

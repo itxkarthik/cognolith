@@ -563,3 +563,20 @@ def test_preview_enforces_each_archive_cardinality_and_size_limit(
     for importer in importers:
         with pytest.raises(UnsafeBackupArchive):
             importer.preview(archive, expected_workspace_owner_id=owner_id)
+
+
+def test_chat_model_is_backed_up_and_older_backups_without_it_still_load() -> None:
+    from app.models.chat import ChatSession
+    from app.services.backup_exporter import _session_record
+
+    record = dict(_session_record(ChatSession(user_id=1, title="Chat", llm_model="qwen2.5:7b")))
+    assert record["llm_model"] == "qwen2.5:7b"
+    importer = BackupImporter(supported_app_versions={"0.1.0"})
+    importer._validate_record("chat_sessions", record)
+    importer._validate_record("chat_sessions", {**record, "llm_model": None})
+    del record["llm_model"]  # written before chats had their own model
+    importer._validate_record("chat_sessions", record)
+
+    for invalid in ({**record, "llm_model": "m" * 101}, {**record, "unknown": 1}):
+        with pytest.raises(UnsafeBackupArchive):
+            importer._validate_record("chat_sessions", invalid)

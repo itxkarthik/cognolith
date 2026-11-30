@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ChatStreamEvent, StreamOptions } from "@/lib/api/stream";
 import type { ChatMessageResponse, ChatResponse, ChatSessionSummary } from "@/types";
 
+const editChatMessage = vi.fn();
 vi.mock("@/lib/api/stream", () => ({
+  editChatMessage: (...args: unknown[]) => editChatMessage(...args),
   streamChatMessage: vi.fn(),
   retryChatMessage: vi.fn(),
   cancelStreamingMessage: vi.fn(),
@@ -72,5 +75,36 @@ describe("the chat session list", () => {
     expect(entry.message_count).toBe(3);
     expect(entry.last_message).toEqual({ role: "assistant", content: "Hello there" });
     expect("messages" in entry).toBe(false);
+  });
+
+  it("searches on the server and keeps only the newest results", async () => {
+    let answerFirst: (value: unknown) => void = () => undefined;
+    listChatSessions
+      .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValueOnce({ data: [listed], count: 1, page_size: 30, has_more: false });
+
+    const slow = useChatStore.getState().fetchSessions({ search: "k" });
+    await useChatStore.getState().fetchSessions({ search: "kubernetes" });
+    answerFirst({ data: [], count: 0, page_size: 30, has_more: false });
+    await slow;
+
+    expect(listChatSessions).toHaveBeenLastCalledWith(expect.objectContaining({ search: "kubernetes" }));
+    expect(useChatStore.getState().sessions).toEqual([listed]);
+    expect(useChatStore.getState().total).toBe(1);
+  });
+
+  it("drops the edited question and what followed it once the edit starts", async () => {
+    const question = { ...message(5, "user", "Hi, reworded"), id: 5 };
+    const reply = { ...message(6, "assistant", "New answer"), generation_status: "completed" };
+    editChatMessage.mockImplementation(async (_session: number, _id: number, _content: string, options: StreamOptions) => {
+      options.onEvent?.({ type: "generation_started", session_id: 7, user_message: question, assistant_message: { ...reply, content: "" } } as ChatStreamEvent);
+      options.onEvent?.({ type: "completed", message: reply } as ChatStreamEvent);
+    });
+    useChatStore.setState({ pendingMessageRequests: {} });
+
+    await useChatStore.getState().sendMessage(7, "Hi, reworded", 1);
+
+    expect(editChatMessage).toHaveBeenCalledWith(7, 1, "Hi, reworded", expect.anything());
+    expect(useChatStore.getState().selectedSession?.messages.map((item) => item.content)).toEqual(["Hi, reworded", "New answer"]);
   });
 });

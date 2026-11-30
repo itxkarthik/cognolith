@@ -1,20 +1,27 @@
 "use client";
 
-import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Pin, PinOff, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import { ChatHistory } from "@/components/features/chat/ChatHistory";
 import { ChatInput } from "@/components/features/chat/ChatInput";
 import { SaveAsNote } from "@/components/features/chat/SaveAsNote";
+import { deleteChatSession, exportChatMarkdown, updateChatSession, type ChatSessionUpdate } from "@/lib/api/chat";
 import { listFolders } from "@/lib/api/notes";
+import { getUserAISettings } from "@/lib/api/settings";
 import { getAIReadiness } from "@/lib/api/health";
 import { useChat } from "@/lib/hooks/useChat";
-import type { NoteFolder } from "@/types";
+import { useChatStore } from "@/store/chatStore";
+import type { NoteFolder, OllamaModelOption } from "@/types";
 
 export default function ChatSessionPage() {
   const params = useParams<{ sessionID: string }>();
+  const router = useRouter();
+  const [models, setModels] = useState<OllamaModelOption[]>([]);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [savedStatus, setSavedStatus] = useState<string | null>(null);
   const [aiStatus, setAIStatus] = useState<"checking" | "ready" | "unavailable">("checking");
@@ -44,6 +51,7 @@ export default function ChatSessionPage() {
     cancelMessage,
     retryMessage,
     saveSessionAsNote,
+    setSelectedSession,
     clearError,
   } = useChat();
 
@@ -58,6 +66,45 @@ export default function ChatSessionPage() {
     if (Number.isNaN(sessionId) || sessionId <= 0) return;
     void fetchSessionById(sessionId);
   }, [fetchSessionById, sessionId]);
+
+  useEffect(() => {
+    void getUserAISettings().then((response) => setModels(response.available_models)).catch(() => setModels([]));
+  }, []);
+
+  // Keeps the messages in the store: a reply may be streaming into them
+  const changeSession = async (payload: ChatSessionUpdate) => {
+    try {
+      const updated = await updateChatSession(sessionId, payload);
+      const current = useChatStore.getState().selectedSession;
+      if (current?.id === sessionId) setSelectedSession({ ...current, title: updated.title, is_pinned: updated.is_pinned, llm_model: updated.llm_model });
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The chat could not be changed.");
+    }
+  };
+
+  const exportChat = async () => {
+    try {
+      const url = URL.createObjectURL(await exportChatMarkdown(sessionId));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `chat-${sessionId}.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The export failed.");
+    }
+  };
+
+  const deleteChat = async () => {
+    if (!window.confirm(`Delete "${activeSession?.title || `Session ${sessionId}`}" and all its messages? This cannot be undone.`)) return;
+    try {
+      await deleteChatSession(sessionId);
+      setSelectedSession(null);
+      router.push("/dashboard/chat");
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The chat could not be deleted.");
+    }
+  };
 
   useEffect(() => {
     void listFolders().then((response) => setFolders(response)).catch(() => setFolders([]));
@@ -104,9 +151,50 @@ export default function ChatSessionPage() {
               <ArrowLeft className="h-3.5 w-3.5" />
               All Sessions
             </Link>
-            <h1 className="mt-2 text-3xl font-bold text-foreground">{activeSession?.title || `Session ${sessionId}`}</h1>
+            {titleDraft !== null ? (
+              <form
+                className="mt-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const title = titleDraft.trim();
+                  setTitleDraft(null);
+                  if (title && title !== activeSession?.title) void changeSession({ title });
+                }}
+              >
+                <input value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onBlur={(event) => event.currentTarget.form?.requestSubmit()} onKeyDown={(event) => { if (event.key === "Escape") setTitleDraft(null); }} maxLength={255} autoFocus aria-label="Chat title" className="w-full border border-border bg-background px-2 py-1 text-2xl font-bold text-foreground" />
+              </form>
+            ) : (
+              <h1 className="mt-2 text-3xl font-bold text-foreground">
+                <button type="button" disabled={!activeSession} onClick={() => setTitleDraft(activeSession?.title ?? "")} title="Rename" className="text-left hover:underline">
+                  {activeSession?.title || `Session ${sessionId}`}
+                </button>
+              </h1>
+            )}
             <p className="mt-1 text-sm text-muted-foreground">{activeSession ? `${activeSession.messages.length} messages` : "Loading conversation..."}</p>
           </div>
+          {activeSession ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <select
+                value={activeSession.llm_model ?? ""}
+                onChange={(event) => void changeSession({ llm_model: event.target.value || null })}
+                aria-label="Model for this chat"
+                className="border border-border bg-background px-2 py-1.5"
+              >
+                <option value="">Default model</option>
+                {activeSession.llm_model && !models.some((model) => model.name === activeSession.llm_model) ? <option value={activeSession.llm_model}>{activeSession.llm_model}</option> : null}
+                {models.map((model) => <option key={model.name} value={model.name}>{model.name}</option>)}
+              </select>
+              <button type="button" onClick={() => void changeSession({ is_pinned: !activeSession.is_pinned })} aria-label={activeSession.is_pinned ? "Unpin" : "Pin"} title={activeSession.is_pinned ? "Unpin" : "Pin"} className="border border-border p-2 hover:bg-accent">
+                {activeSession.is_pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              </button>
+              <button type="button" onClick={() => void exportChat()} aria-label="Export as Markdown" title="Export as Markdown" className="border border-border p-2 hover:bg-accent">
+                <Download className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => void deleteChat()} disabled={isSendingMessage} aria-label="Delete chat" title="Delete chat" className="border border-[#ff3b30] p-2 text-[#a50011] hover:bg-[#ff3b30]/10 disabled:opacity-50">
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -138,7 +226,7 @@ export default function ChatSessionPage() {
 
       {savedStatus ? <p className="rounded-sm border border-border bg-muted p-3 text-sm text-foreground">{savedStatus}</p> : null}
 
-      <ChatHistory messages={activeSession ? renderedMessages : []} isLoading={isLoading} streamingMessageId={streamingMessageId} onRetry={(messageId) => retryMessage(sessionId, messageId).then(() => undefined)} />
+      <ChatHistory messages={activeSession ? renderedMessages : []} isLoading={isLoading} streamingMessageId={streamingMessageId} onRetry={(messageId) => retryMessage(sessionId, messageId).then(() => undefined)} onEdit={isSendingMessage ? undefined : (messageId, content) => sendMessage(sessionId, content, messageId).then(() => undefined)} />
 
       <ChatInput
         disabled={!activeSession || aiStatus !== "ready"}

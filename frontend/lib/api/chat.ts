@@ -11,6 +11,14 @@ import type {
 export interface ListChatSessionsParams {
 	skip?: number;
 	limit?: number;
+	// Matches the title or anything said in the chat
+	search?: string;
+}
+
+export interface ChatSessionUpdate {
+	title?: string;
+	is_pinned?: boolean;
+	llm_model?: string | null;
 }
 
 export interface ConvertChatToNotePayload {
@@ -32,6 +40,20 @@ export async function listChatSessions(
 
 export async function getChatSessionById(sessionId: number): Promise<ChatResponse> {
 	const response = await apiClient.get<ChatResponse>(`/chat/sessions/${sessionId}`);
+	return response.data;
+}
+
+export async function updateChatSession(sessionId: number, payload: ChatSessionUpdate): Promise<ChatResponse> {
+	const response = await apiClient.patch<ChatResponse>(`/chat/sessions/${sessionId}`, payload);
+	return response.data;
+}
+
+export async function deleteChatSession(sessionId: number): Promise<void> {
+	await apiClient.delete(`/chat/sessions/${sessionId}`);
+}
+
+export async function exportChatMarkdown(sessionId: number): Promise<Blob> {
+	const response = await apiClient.get<Blob>(`/chat/sessions/${sessionId}/export`, { responseType: "blob" });
 	return response.data;
 }
 

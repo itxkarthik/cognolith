@@ -501,6 +501,7 @@ def _session_record(session: ChatSession) -> Mapping[str, Any]:
         "description": session.description,
         "is_archived": session.is_archived,
         "is_pinned": session.is_pinned,
+        "llm_model": session.llm_model,
         "last_message_at": _record_time(session.last_message_at),
     }
 

@@ -92,6 +92,11 @@ export function streamChatMessage(sessionId: number, content: string, options: S
   return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/stream`, { content, role: "user" }, options);
 }
 
+// Replaces the question and every message after it
+export function editChatMessage(sessionId: number, messageId: number, content: string, options: StreamOptions): Promise<void> {
+  return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/${messageId}/edit/stream`, { content, role: "user" }, options);
+}
+
 export function retryChatMessage(sessionId: number, messageId: number, options: StreamOptions): Promise<void> {
   return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/${messageId}/retry/stream`, {}, options);
 }

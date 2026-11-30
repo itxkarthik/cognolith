@@ -183,6 +183,7 @@ _RECORD_FIELDS = {
         "description",
         "is_archived",
         "is_pinned",
+        "llm_model",
         "last_message_at",
     },
     "chat_messages": {"id", "created_at", "updated_at", "session_id", "role", "content"},
@@ -277,6 +278,8 @@ _LIST_STRING_FIELDS = {
     "notes": {"keywords"},
     "documents": {"tags"},
 }
+# Fields added after backups were already being written: older backups lack them
+_OPTIONAL_FIELDS = {"chat_sessions": {"llm_model"}}
 _NULLABLE_FIELDS = {
     "notes": {
         "folder_id",
@@ -291,7 +294,7 @@ _NULLABLE_FIELDS = {
     "tags": {"color", "description"},
     "links": {"description"},
     "templates": {"description"},
-    "chat_sessions": {"title", "description", "last_message_at"},
+    "chat_sessions": {"title", "description", "llm_model", "last_message_at"},
     "user_preferences": {"default_note_folder_id"},
 }
 _ENUM_FIELDS = {
@@ -329,6 +332,7 @@ _MAX_STRING_LENGTHS = {
     ("documents", "mime_type"): 255,
     ("documents", "language"): 10,
     ("chat_sessions", "title"): 255,
+    ("chat_sessions", "llm_model"): 100,
     ("user_preferences", "llm_model"): 100,
     ("user_preferences", "embedding_model"): 100,
     ("user_preferences", "language"): 10,
@@ -824,7 +828,8 @@ class BackupImporter:
         return self._validate_document_entries(records["documents"], entries, record_filenames)
 
     def _validate_record(self, entity: str, record: dict[str, Any]) -> None:
-        if set(record) != _RECORD_FIELDS[entity]:
+        fields, allowed_fields = set(record), _RECORD_FIELDS[entity]
+        if not allowed_fields - _OPTIONAL_FIELDS.get(entity, set()) <= fields <= allowed_fields:
             raise UnsafeBackupArchive("Backup record fields are invalid")
         nullable = _NULLABLE_FIELDS.get(entity, set())
         for field, value in record.items():
@@ -1482,6 +1487,7 @@ class BackupImporter:
                 description=record["description"],
                 is_archived=record["is_archived"],
                 is_pinned=record["is_pinned"],
+                llm_model=record.get("llm_model"),
                 last_message_at=self._datetime(record["last_message_at"]),
             )
             self.session.add(model)

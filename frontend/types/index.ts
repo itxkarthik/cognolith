@@ -347,6 +347,8 @@ export interface ChatResponse {
 	description?: string | null;
 	is_archived: boolean;
 	is_pinned: boolean;
+	// This chat's model; null uses the default from settings
+	llm_model?: string | null;
 	last_message_at: string;
 	created_at: string;
 	updated_at: string;
