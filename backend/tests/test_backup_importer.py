@@ -580,3 +580,30 @@ def test_chat_model_is_backed_up_and_older_backups_without_it_still_load() -> No
     for invalid in ({**record, "llm_model": "m" * 101}, {**record, "unknown": 1}):
         with pytest.raises(UnsafeBackupArchive):
             importer._validate_record("chat_sessions", invalid)
+
+
+def test_fields_added_later_are_optional_in_older_backups() -> None:
+    from app.models.document import Document
+    from app.services.backup_exporter import _document_record
+
+    record = dict(
+        _document_record(
+            Document(
+                user_id=1,
+                title="Clip",
+                file_name="clip.md",
+                file_path="/x",
+                file_size=1,
+                file_type=".md",
+                mime_type="text/markdown",
+                source_url="https://example.com/a",
+            )
+        )
+    )
+    assert record["source_url"] == "https://example.com/a"
+    importer = BackupImporter(supported_app_versions={"0.1.0"})
+    importer._validate_record("documents", record)
+    del record["source_url"]  # written before pages could be clipped
+    importer._validate_record("documents", record)
+    with pytest.raises(UnsafeBackupArchive):
+        importer._validate_record("documents", {**record, "source_url": "u" * 2049})

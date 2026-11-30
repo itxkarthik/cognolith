@@ -269,7 +269,6 @@ class Settings(BaseSettings):
     # Logging
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: str = "%(asctime)s - %(levelname)s - %(message)s"
-    LOG_FILE: Path = Path("./logs/app.log")
 
     # AI
     # Ollama base URL - configurable via environment variable
@@ -302,4 +301,3 @@ settings = Settings()  # type: ignore
 
 # Create necessary directories
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-os.makedirs(settings.LOG_FILE.parent, exist_ok=True)

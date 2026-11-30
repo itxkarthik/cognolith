@@ -125,6 +125,7 @@ def _restore_records() -> tuple[dict[str, list[dict[str, Any]]], dict[str, UUID]
                 "file_size": len(b"restored document"),
                 "file_type": "txt",
                 "mime_type": "text/plain",
+                "source_url": "https://example.com/article",
                 "tags": ["restored"],
                 "language": "en",
                 "is_deleted": False,
@@ -255,6 +256,8 @@ def _restore_records() -> tuple[dict[str, list[dict[str, Any]]], dict[str, UUID]
                 "language": "en",
                 "notes_view_mode": "list",
                 "default_note_folder_id": str(identifiers["child_folder"]),
+                "daily_note_folder_id": str(identifiers["folder"]),
+                "daily_note_template_id": str(identifiers["template"]),
                 "email_notifications": False,
                 "processing_notifications": False,
                 "rag_diagnostics_enabled": True,
@@ -576,6 +579,21 @@ def test_restore_replaces_workspace_and_remaps_relationships(
     assert settings is not None
     assert settings.llm_model == "gpt-test"
     assert settings.default_note_folder_id == restored_folder.id
+    daily_folder = session.exec(
+        select(NoteFolders).where(NoteFolders.portable_id == restore_workspace["identifiers"]["folder"])
+    ).one()
+    daily_template = session.exec(
+        select(NoteTemplates).where(
+            NoteTemplates.portable_id == restore_workspace["identifiers"]["template"]
+        )
+    ).one()
+    assert (settings.daily_note_folder_id, settings.daily_note_template_id) == (
+        daily_folder.id,
+        daily_template.id,
+    )
+    assert restored_document.source_url == "https://example.com/article"
+    # Duplicate detection keeps working: the fingerprint is the file's SHA-256
+    assert restored_document.content_sha256 == hashlib.sha256(b"restored document").hexdigest()
     assert session.get(Notes, restore_workspace["other_note_id"]) is not None
     assert session.get(Document, restore_workspace["other_document_id"]) is not None
     assert restore_workspace["other_file"].read_bytes() == b"other document"
