@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { orderChatThread } from "@/lib/chatThread";
+
 import {
 	convertChatToNote,
 	createChatSession,
@@ -225,8 +227,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				if (event.type === "generation_started") {
 					started = true;
 					messages = messages.filter((item) => item.id !== optimisticUserMessage.id);
-					// The server deleted the edited question and what followed it
-					if (editOf !== undefined) messages = messages.filter((item) => item.id < editOf);
+					// The server deleted the edited question and what is shown after it. Not
+					// "every later id": a retry of an earlier answer is newer but sits above it
+					if (editOf !== undefined) {
+						const thread = orderChatThread(messages);
+						const cut = thread.findIndex((item) => item.id === editOf);
+						const removed = new Set(cut < 0 ? [] : thread.slice(cut).map((item) => item.id));
+						messages = messages.filter((item) => !removed.has(item.id));
+					}
 					messages = replaceMessage(replaceMessage(messages, event.user_message), event.assistant_message);
 					return { selectedSession: { ...state.selectedSession, messages }, streamingMessageId: event.assistant_message.id };
 				}

@@ -22,7 +22,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirst(request, API, isCacheableApi));
   } else if (request.mode === "navigate") {
     // A redirect (to sign-in) arrives as an opaque redirect, which is not ok and never kept
-    event.respondWith(networkFirst(request, PAGES, () => true, offlinePage));
+    // The app saves pages by path; a reload may carry a query (?note=5) on top
+    event.respondWith(networkFirst(request, PAGES, () => true, offlinePage, { ignoreSearch: true }));
   }
 });
 
@@ -33,20 +34,23 @@ function isCacheableApi(response) {
   return type.includes("application/json") && !control.includes("no-store");
 }
 
-async function networkFirst(request, cacheName, keep, fallback) {
+async function networkFirst(request, cacheName, keep, fallback, matchOptions = {}) {
+  // Opened before the request: if the account signs out (and the app deletes this cache)
+  // while it runs, the answer lands in the deleted cache and is never served to the next one
+  const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
     // The backend down behind the proxy (5xx) reads like being offline
     if (response.status >= 500) {
-      const cached = await caches.match(request, { cacheName });
+      const cached = await caches.match(request, { cacheName, ...matchOptions });
       if (cached) return cached;
     }
     // A failed store (quota, Vary: *) must not turn a good answer into the cached one
-    if (response.ok && keep(response)) await put(cacheName, request, response.clone()).catch(() => undefined);
+    if (response.ok && keep(response)) await put(cache, request, response.clone()).catch(() => undefined);
     return response;
   } catch (error) {
     // A 4xx answer is passed on; only a failed connection (or 5xx above) falls back
-    const cached = await caches.match(request, { cacheName });
+    const cached = await caches.match(request, { cacheName, ...matchOptions });
     if (cached) return cached;
     if (fallback) return fallback();
     throw error;
@@ -56,13 +60,13 @@ async function networkFirst(request, cacheName, keep, fallback) {
 async function cacheFirst(request) {
   const cached = await caches.match(request, { cacheName: STATIC });
   if (cached) return cached;
+  const cache = await caches.open(STATIC);
   const response = await fetch(request);
-  if (response.ok) await put(STATIC, request, response.clone()).catch(() => undefined);
+  if (response.ok) await put(cache, request, response.clone()).catch(() => undefined);
   return response;
 }
 
-async function put(cacheName, request, response) {
-  const cache = await caches.open(cacheName);
+async function put(cache, request, response) {
   await cache.put(request, response);
   // A put moves the entry to the end, so the first keys are the least recently fetched
   const keys = await cache.keys();

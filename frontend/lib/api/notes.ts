@@ -47,11 +47,13 @@ export async function withQueuedEdits<T extends NoteResponse>(notes: T[]): Promi
 	return notes.map((note) => {
 		const edit = edits.get(`/notes/${note.id}`);
 		if (!edit) return note;
-		// The revision stays the server's: the queued save still names the one it was based on
+		// The text is based on the revision the queued save names, not the server's newer
+		// one: the next save must name it too, or a change made elsewhere is overwritten
 		const fields = { ...edit };
 		delete fields.expected_revision;
 		delete fields.client_request_id;
-		return { ...note, ...fields };
+		const base = edit.expected_revision;
+		return { ...note, ...fields, ...(typeof base === "number" ? { revision: base } : {}) };
 	});
 }
 

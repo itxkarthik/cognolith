@@ -164,3 +164,24 @@ def test_a_single_file_imports_into_an_existing_folder(owner: TestClient, sessio
     )
     assert refused.status_code == 404
     assert stranger.get(f"{API}/export", params={"folder_id": inbox["id"]}).status_code == 404
+
+
+def test_folders_whose_names_clean_alike_stay_apart(owner: TestClient) -> None:
+    colon = _post(owner, "/folders", {"name": "A:B"})
+    star = _post(owner, "/folders", {"name": "A*B"})
+    _post(owner, "/", {"title": "One", "content": "one", "folder_id": colon["id"]})
+    _post(owner, "/", {"title": "Two", "content": "two", "folder_id": star["id"]})
+
+    assert {"A-B/One.md", "A-B (2)/Two.md"} <= set(_export(owner))
+
+
+def test_front_matter_aliases_are_ignored_not_expanded() -> None:
+    # Each level merges the previous one twice: parsing it would take exponential time
+    lines = ["a0: &a0 {k: v}"] + [f"a{i}: &a{i} {{<<: [*a{i - 1}, *a{i - 1}]}}" for i in range(1, 60)]
+    meta, body = markdown_vault._split_front_matter("---\n" + "\n".join(lines) + "\ntitle: T\n---\nBody\n")
+    assert meta == {}
+    assert body.endswith("Body\n")
+    assert markdown_vault._split_front_matter("---\ntitle: Kept\ntags: [a, b]\n---\nText")[0] == {
+        "title": "Kept",
+        "tags": ["a", "b"],
+    }

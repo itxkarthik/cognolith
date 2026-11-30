@@ -25,7 +25,7 @@ from app.schemas.chat import (
     ChatSessionUpdate,
 )
 from app.services.chat_generation import generation_coordinator
-from app.services.chat_history import build_conversation_history
+from app.services.chat_history import build_conversation_history, ordered_thread
 from app.utils.search import contains_ignoring_case
 from app.utils.text_processing import create_content_preview
 
@@ -290,7 +290,7 @@ def export_chat_markdown(*, session: Session, current_user: User, chat_session_i
         session=session, current_user=current_user, chat_session_id=chat_session_id
     )
     lines = [f"# {chat_session.title or 'Chat'}", ""]
-    for message in sorted(chat_session.messages, key=lambda item: (item.created_at, item.id or 0)):
+    for message in ordered_thread(chat_session.messages):
         finished = message.role == ChatRole.user or message.generation_status in {
             None,
             ChatGenerationStatus.completed,

@@ -249,3 +249,42 @@ def test_the_owner_hears_when_someone_keeps_guessing_codes(
     assert statuses == [429, 429, 429]
     assert len(notices) == 1  # one warning, not one per attempt
     assert "not your two-factor code" in notices[0]["body"]
+
+
+def test_recovery_codes_still_work_when_the_secret_cannot_be_read(session: Session) -> None:
+    user = _user(session)
+    client = _client()
+    _login(client)
+    secret, recovery_codes = _turn_on(client)
+    stored = session.get(User, user.id)
+    assert stored is not None
+    session.refresh(stored)
+    stored.totp_secret = b"encrypted with an older SECRET_KEY"
+    session.add(stored)
+    session.commit()
+
+    assert not two_factor_service.verify_second_factor(session, stored, _now_code(secret, 1))
+    assert two_factor_service.verify_second_factor(session, stored, recovery_codes[0])
+
+
+def test_code_checks_in_settings_share_the_account_limit(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from limits import parse
+
+    from app.core import rate_limit
+
+    _user(session)
+    client = _client()
+    _login(client)
+    _turn_on(client)
+    monkeypatch.setattr(rate_limit, "_login_email_limit", parse("2/15minutes"))
+    limiter.reset()
+    # A stolen session can't guess its way to fresh recovery codes, from any number of IPs
+    statuses = [
+        client.post(f"{API}/auth/2fa/recovery-codes", json={"code": "000000"}).status_code
+        for _ in range(3)
+    ]
+    assert statuses == [400, 400, 429]
+    off = {"password": PASSWORD, "code": "000000"}
+    assert client.post(f"{API}/auth/2fa/disable", json=off).status_code == 429

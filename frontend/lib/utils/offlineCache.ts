@@ -6,6 +6,8 @@
 
 const CACHE_PREFIX = "cognolith-";
 const OWNER_KEY = "cognolith-offline-cache-owner";
+// The service worker's page cache (public/sw.js)
+const PAGES_CACHE = "cognolith-pages";
 
 export async function clearOfflineCache(): Promise<void> {
   try {
@@ -15,6 +17,24 @@ export async function clearOfflineCache(): Promise<void> {
     await Promise.all(names.filter((name) => name.startsWith(CACHE_PREFIX)).map((name) => caches.delete(name)));
   } catch {
     // Storage blocked (some private modes): there is nothing kept to clear
+  }
+}
+
+/** Keep the current page's HTML, so reloading it offline opens the app. */
+export async function saveOfflinePage(path: string): Promise<void> {
+  try {
+    // Only with a service worker (production), which serves the copy back. On a first
+    // visit it is still starting: wait for it rather than skip the page
+    if (typeof caches === "undefined" || !navigator.onLine) return;
+    if (!navigator.serviceWorker || !(await navigator.serviceWorker.getRegistration())) return;
+    await navigator.serviceWorker.ready;
+    // Opened before the request: a sign-out meanwhile deletes this cache, and the copy with it
+    const cache = await caches.open(PAGES_CACHE);
+    const response = await fetch(path, { credentials: "same-origin" });
+    const isPage = (response.headers.get("content-type") ?? "").includes("text/html");
+    if (response.ok && !response.redirected && isPage) await cache.put(path, response);
+  } catch {
+    // Not saved: this page just won't open offline
   }
 }
 

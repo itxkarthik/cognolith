@@ -23,7 +23,13 @@ const fakeCaches = {
       delete: async (request: Request) => cache.delete(request.url),
     };
   },
-  match: async (request: Request, { cacheName }: { cacheName: string }) => stored.get(cacheName)?.get(request.url)?.clone(),
+  // A deleted cache stays usable through handles opened before, but is no longer found
+  delete: async (name: string) => stored.delete(name),
+  match: async (request: Request, { cacheName, ignoreSearch }: { cacheName: string; ignoreSearch?: boolean }) => {
+    const key = (url: string) => (ignoreSearch ? url.split("?")[0] : url);
+    const entries = [...(stored.get(cacheName)?.entries() ?? [])];
+    return entries.find(([url]) => key(url) === key(request.url))?.[1].clone();
+  },
 };
 
 beforeEach(() => {
@@ -78,5 +84,28 @@ describe("service worker", () => {
     let answer: Promise<Response> | undefined;
     onFetch({ request: new Request("https://api.other.example/v1/notes/"), respondWith: (given) => (answer = given) });
     expect(answer).toBeUndefined();
+  });
+
+  it("drops an answer that arrives after the account's copies were cleared", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    network = () => new Promise((resolve) => (answer = resolve));
+    const pending = get("/api/v1/notes/1");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fakeCaches.delete("cognolith-api"); // sign-out while the request runs
+    answer(json({ owner: "previous account" }));
+    await (await pending)!.text();
+
+    network = offline;
+    await expect(get("/api/v1/notes/1").then((response) => response!)).rejects.toThrow();
+  });
+
+  it("opens a page saved by path when reloaded offline with a query", async () => {
+    stored.set("cognolith-pages", new Map([[`${ORIGIN}/dashboard/notes`, new Response("<html>notes</html>")]]));
+    network = offline;
+    let answer: Promise<Response> | undefined;
+    // Node can't build a navigation request; the worker only reads its mode
+    const reload = Object.defineProperty(new Request(`${ORIGIN}/dashboard/notes?note=5`), "mode", { value: "navigate" });
+    onFetch({ request: reload, respondWith: (given) => (answer = given) });
+    expect(await (await answer)!.text()).toBe("<html>notes</html>");
   });
 });

@@ -38,6 +38,14 @@ describe("notes read while edits wait in the offline queue", () => {
     expect(opened.content).toBe("typed offline");
   });
 
+  it("keep the revision the queued edit was based on, so a newer save elsewhere still conflicts", async () => {
+    // Another device saved revision 4 meanwhile; the queued edit was typed on revision 2
+    await requestQueue.clear();
+    requestQueue.add(OWNER, "PATCH", "/notes/1", { data: { content: "typed offline", expected_revision: 2 } });
+    const [opened] = await withQueuedEdits([await getNoteById(1)]);
+    expect(opened).toMatchObject({ content: "typed offline", revision: 2 });
+  });
+
   it("leave the server copy alone for conflict checks", async () => {
     expect((await getNoteById(1)).content).toBe("server text");
   });

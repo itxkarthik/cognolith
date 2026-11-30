@@ -532,6 +532,14 @@ class RecoveryCodes(BaseModel):
     recovery_codes: list[str]
 
 
+def _limit_secret_checks(user: User) -> None:
+    """Password and code checks here are guessable too: they share the account's sign-in limit."""
+    if not hit_login_email_limit(user.email):
+        raise HTTPException(
+            status_code=429, detail="Too many attempts for this account. Try again later."
+        )
+
+
 @router.get(path="/auth/2fa", response_model=TwoFactorStatus)
 def two_factor_status(current_user: CurrentUser) -> TwoFactorStatus:
     return TwoFactorStatus(
@@ -545,6 +553,7 @@ def two_factor_setup(
     body: PasswordConfirmation, session: SessionDep, current_user: CurrentUser
 ) -> TwoFactorSetupResponse:
     """A new secret for the authenticator app. 2FA turns on once /enable gets a code."""
+    _limit_secret_checks(current_user)
     setup = two_factor_service.start_setup(session, current_user, body.password)
     return TwoFactorSetupResponse(secret=setup.secret, otpauth_uri=setup.otpauth_uri)
 
@@ -560,6 +569,7 @@ def two_factor_enable(
 def two_factor_disable(
     body: TwoFactorDisable, session: SessionDep, current_user: CurrentUser
 ) -> Message:
+    _limit_secret_checks(current_user)
     two_factor_service.disable(session, current_user, body.password, body.code)
     return Message(message="Two-factor sign-in is off")
 
@@ -569,5 +579,6 @@ def two_factor_recovery_codes(
     body: TwoFactorCode, session: SessionDep, current_user: CurrentUser
 ) -> RecoveryCodes:
     """Replace the recovery codes; the old ones stop working."""
+    _limit_secret_checks(current_user)
     codes = two_factor_service.regenerate_recovery_codes(session, current_user, body.code)
     return RecoveryCodes(recovery_codes=codes)

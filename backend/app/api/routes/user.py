@@ -58,7 +58,7 @@ from app.services.email_service import (
     send_verification_email,
 )
 from app.services.email_verification_service import (
-    PASSWORD_RESET_PURPOSE,
+    RESET_CODE_PURPOSE,
     InvalidVerificationCodeError,
     IssuedVerificationCode,
     VerificationCodeExpiredError,
@@ -565,7 +565,7 @@ def request_password_reset(
     if user is not None and user.is_active:
         try:
             issued = issue_verification_code(
-                session=session, user=user, address=PASSWORD_RESET_PURPOSE
+                session=session, user=user, address=RESET_CODE_PURPOSE
             )
         except VerificationRateLimitError:
             pass
@@ -605,7 +605,7 @@ def confirm_password_reset(
         raise invalid
     try:
         check_verification_code(
-            session=session, user=user, code=body.code, address=PASSWORD_RESET_PURPOSE
+            session=session, user=user, code=body.code, address=RESET_CODE_PURPOSE
         )
     except VerificationCodeExpiredError as exc:
         raise AppError(

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { claimOfflineCache, clearOfflineCache } from "../offlineCache";
+import { claimOfflineCache, clearOfflineCache, saveOfflinePage } from "../offlineCache";
 
 let names: string[] = [];
 const store = new Map<string, string>();
@@ -44,5 +44,43 @@ describe("offline copies", () => {
     names.push("cognolith-api");
     await claimOfflineCache(1);
     expect(names).toEqual(["other-app"]);
+  });
+});
+
+describe("saving the page being viewed", () => {
+  const saved = new Map<string, Response>();
+  let registered = true;
+
+  beforeEach(() => {
+    saved.clear();
+    registered = true;
+    vi.stubGlobal("caches", { open: async () => ({ put: async (path: string, response: Response) => void saved.set(path, response) }) });
+    vi.stubGlobal("navigator", {
+      onLine: true,
+      serviceWorker: { getRegistration: async () => (registered ? {} : undefined), ready: Promise.resolve() },
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const page = (init: { redirected?: boolean; type?: string } = {}) => {
+    const response = new Response("<html></html>", { headers: { "Content-Type": init.type ?? "text/html" } });
+    return Object.defineProperty(response, "redirected", { value: init.redirected ?? false });
+  };
+
+  it("keeps a signed-in page, not the sign-in page it may redirect to", async () => {
+    vi.stubGlobal("fetch", async () => page());
+    await saveOfflinePage("/dashboard/notes");
+    vi.stubGlobal("fetch", async () => page({ redirected: true }));
+    await saveOfflinePage("/dashboard/chat");
+    expect([...saved.keys()]).toEqual(["/dashboard/notes"]);
+  });
+
+  it("does nothing without a service worker to serve it back", async () => {
+    registered = false;
+    const fetchPage = vi.fn(async () => page());
+    vi.stubGlobal("fetch", fetchPage);
+    await saveOfflinePage("/dashboard/notes");
+    expect(fetchPage).not.toHaveBeenCalled();
   });
 });

@@ -278,3 +278,30 @@ def test_the_api_validates_and_exports(session: Session) -> None:
 
     assert client.delete(path).status_code == 204
     assert client.get(path).status_code == 404
+
+
+def test_a_retried_earlier_answer_survives_an_edit_and_exports_beside_its_question(
+    session: Session,
+) -> None:
+    from app.services.chat_generation import create_retry_message
+
+    user = _user(session)
+    chat_session = _chat(session, user)
+    _, failed = _ask(session, user, chat_session, "Q1", "broken", ChatGenerationStatus.failed)
+    second, _ = _ask(session, user, chat_session, "Q2", "A2")
+    assert failed.id is not None and second.id is not None and chat_session.id is not None
+    _, retry, _ = create_retry_message(
+        session=session, user=user, chat_session=chat_session, failed_message_id=failed.id
+    )
+    _finish(session, retry, "A1 retried", ChatGenerationStatus.completed)
+    session.expire_all()
+
+    # The retry is newer than Q2 but shown above it, beside Q1
+    markdown = export_chat_markdown(session=session, current_user=user, chat_session_id=chat_session.id)
+    assert markdown.index("Q1") < markdown.index("A1 retried") < markdown.index("Q2")
+
+    _, reply, _ = create_edited_messages(
+        session=session, user=user, chat_session=chat_session, message_id=second.id, content="Q2 again"
+    )
+    _finish(session, reply, "A2 again", ChatGenerationStatus.completed)
+    assert _contents(session, chat_session) == ["Q1", "broken", "A1 retried", "Q2 again", "A2 again"]

@@ -107,4 +107,24 @@ describe("the chat session list", () => {
     expect(editChatMessage).toHaveBeenCalledWith(7, 1, "Hi, reworded", expect.anything());
     expect(useChatStore.getState().selectedSession?.messages.map((item) => item.content)).toEqual(["Hi, reworded", "New answer"]);
   });
+
+  it("keeps a newer retry of an earlier answer when a later question is edited", async () => {
+    const retried = { ...message(5, "assistant", "A1 retried"), generation_metadata: { reply_to_message_id: 1, retry_of: 2 } };
+    useChatStore.setState({
+      selectedSession: { ...openSession, messages: [...openSession.messages, message(3, "user", "Q2"), message(4, "assistant", "A2"), retried] },
+      pendingMessageRequests: {},
+    });
+    const question = message(6, "user", "Q2 again");
+    const reply = { ...message(7, "assistant", "A2 again"), generation_status: "completed" };
+    editChatMessage.mockImplementation(async (_session: number, _id: number, _content: string, options: StreamOptions) => {
+      options.onEvent?.({ type: "generation_started", session_id: 7, user_message: question, assistant_message: { ...reply, content: "" } } as ChatStreamEvent);
+      options.onEvent?.({ type: "completed", message: reply } as ChatStreamEvent);
+    });
+
+    await useChatStore.getState().sendMessage(7, "Q2 again", 3);
+
+    expect(useChatStore.getState().selectedSession?.messages.map((item) => item.content)).toEqual([
+      "Hi", "Hello there", "A1 retried", "Q2 again", "A2 again",
+    ]);
+  });
 });

@@ -77,12 +77,16 @@ def verify_second_factor(session: Session, user: User, code: str) -> bool:
     step can't be used again and a recovery code is removed. Commits either way.
     """
     locked = _locked(session, user)
-    secret = _secret(locked)
-    if not locked.totp_enabled or secret is None:
+    if not locked.totp_enabled:
         session.rollback()
         return False
-    counter = totp.matching_counter(
-        secret, code, now=time.time(), after_counter=locked.totp_last_counter
+    # Recovery codes are stored hashed, not encrypted: they still work when the secret
+    # can't be decrypted (SECRET_KEY changed), so the owner can get in and set up again
+    secret = _secret(locked)
+    counter = (
+        None
+        if secret is None
+        else totp.matching_counter(secret, code, now=time.time(), after_counter=locked.totp_last_counter)
     )
     if counter is not None:
         locked.totp_last_counter = counter

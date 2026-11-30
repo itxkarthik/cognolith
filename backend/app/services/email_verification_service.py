@@ -18,7 +18,7 @@ MAX_SENDS_PER_WINDOW = 5
 MAX_FAILED_ATTEMPTS = 5
 # Passed as `address` to bind a code to a password reset. It has no "@", so it can't
 # match an email-change address, and a reset code can't verify or change an email
-PASSWORD_RESET_PURPOSE = "password-reset"
+RESET_CODE_PURPOSE = "account-reset"
 
 
 class VerificationError(ValueError):

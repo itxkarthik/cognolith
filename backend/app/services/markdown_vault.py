@@ -88,11 +88,27 @@ def export_markdown(
         notes = list(session.exec(statement.order_by(col(Notes.id))).all())
         root_id = folder_id
 
+    # Distinct folders can clean to one name ("A:B", "A*B") or differ only in case;
+    # each gets its own directory, as clashing note names get their own file
+    dir_names: dict[int, str] = {}
+    sibling_names: dict[int | None, set[str]] = {}
+    for folder_id_, folder_ in sorted(folders.items(), key=lambda item: item[0] or 0):
+        if folder_id_ is None:
+            continue
+        taken_names = sibling_names.setdefault(folder_.parent_folder_id, set())
+        base = name = _file_name(folder_.name)
+        counter = 2
+        while name.casefold() in taken_names:
+            name = f"{base} ({counter})"
+            counter += 1
+        taken_names.add(name.casefold())
+        dir_names[folder_id_] = name
+
     def directory(folder: int | None) -> tuple[str, ...]:
         # The exported folder itself is the zip's top level
         parts: list[str] = []
         while folder is not None and folder in folders:
-            parts.append(_file_name(folders[folder].name))
+            parts.append(dir_names[folder])
             if folder == root_id:
                 break
             folder = folders[folder].parent_folder_id
@@ -186,12 +202,21 @@ def _read_entries(data: bytes, filename: str) -> list[tuple[str, bytes]]:
     return entries
 
 
+class _FrontMatterLoader(yaml.SafeLoader):
+    """Plain metadata only: an alias can feed merge keys that take exponential time to expand."""
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.YAMLError("Front matter may not use aliases")
+        return super().compose_node(parent, index)
+
+
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
     match = _FRONT_MATTER.match(text)
     if not match or len(match.group(1)) > MAX_FRONT_MATTER_SIZE:
         return {}, text
     try:
-        data = yaml.safe_load(match.group(1))
+        data = yaml.load(match.group(1), Loader=_FrontMatterLoader)  # noqa: S506 - a SafeLoader
     except yaml.YAMLError:
         return {}, text
     return (data if isinstance(data, dict) else {}), text[match.end() :]

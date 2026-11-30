@@ -28,7 +28,7 @@ from app.models.chat import (
     chat_generation_claims,
 )
 from app.models.user import User, UserSettings
-from app.services.chat_history import REPLY_TO_KEY, build_conversation_history
+from app.services.chat_history import REPLY_TO_KEY, build_conversation_history, ordered_thread
 from app.services.generation_coordinator import CLAIM_LEASE_SECONDS, generation_coordinator
 from app.services.workspace_indexer import workspace_indexer
 
@@ -178,12 +178,19 @@ def create_edited_messages(
     if chat_session.id is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
     editable_question(session=session, chat_session_id=chat_session.id, message_id=message_id)
-    # Message ids grow with time, so these are the question and every later message
+    # The question and everything shown after it. Not "every later id": a retry of an
+    # earlier answer is newer but sits above the edited question, and is kept
+    thread = ordered_thread(
+        session.exec(select(ChatMessages).where(col(ChatMessages.session_id) == chat_session.id)).all()
+    )
+    position = next(index for index, message in enumerate(thread) if message.id == message_id)
     session.exec(
         delete(ChatMessages).where(
-            col(ChatMessages.session_id) == chat_session.id, col(ChatMessages.id) >= message_id
+            col(ChatMessages.id).in_([message.id for message in thread[position:]])
         )
     )
+    # The loaded list still holds the deleted rows; saving the chat must not cascade to them
+    session.expire(chat_session, ["messages"])
     return create_generation_messages(
         session=session, user=user, chat_session=chat_session, content=content
     )

@@ -103,7 +103,11 @@ async def test_each_new_type_is_accepted_and_its_text_extracted(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
-async def test_hostile_or_mislabelled_files_are_refused(tmp_path: Path) -> None:
+async def test_hostile_or_mislabelled_files_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The content check must hold whether or not this machine has Tesseract
+    monkeypatch.setattr("app.utils.file_validation.ocr_available", lambda: True)
     with pytest.raises(HTTPException, match="compressed PPTX"):
         await _validate("bomb.pptx", _pptx(slide1="A" * 1_000_000))
     with pytest.raises(HTTPException, match="does not match"):
