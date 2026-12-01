@@ -23,10 +23,10 @@ export async function clearOfflineCache(): Promise<void> {
 /** Keep the current page's HTML, so reloading it offline opens the app. */
 export async function saveOfflinePage(path: string): Promise<void> {
   try {
-    // Only with a service worker (production), which serves the copy back. On a first
-    // visit it is still starting: wait for it rather than skip the page
-    if (typeof caches === "undefined" || !navigator.onLine) return;
-    if (!navigator.serviceWorker || !(await navigator.serviceWorker.getRegistration())) return;
+    // Only where the layout registers the service worker (production), which serves the
+    // copy back. On a first visit it registers after this runs: wait for it, don't skip
+    if (process.env.NODE_ENV !== "production") return;
+    if (typeof caches === "undefined" || !navigator.onLine || !navigator.serviceWorker) return;
     await navigator.serviceWorker.ready;
     // Opened before the request: a sign-out meanwhile deletes this cache, and the copy with it
     const cache = await caches.open(PAGES_CACHE);

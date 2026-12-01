@@ -49,35 +49,45 @@ describe("offline copies", () => {
 
 describe("saving the page being viewed", () => {
   const saved = new Map<string, Response>();
-  let registered = true;
+  let workerReady: () => void = () => undefined;
 
   beforeEach(() => {
     saved.clear();
-    registered = true;
+    vi.stubEnv("NODE_ENV", "production");
     vi.stubGlobal("caches", { open: async () => ({ put: async (path: string, response: Response) => void saved.set(path, response) }) });
-    vi.stubGlobal("navigator", {
-      onLine: true,
-      serviceWorker: { getRegistration: async () => (registered ? {} : undefined), ready: Promise.resolve() },
-    });
+    // The layout registers the worker after the first page's effects run
+    const ready = new Promise<void>((resolve) => (workerReady = resolve));
+    vi.stubGlobal("navigator", { onLine: true, serviceWorker: { ready } });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
-  const page = (init: { redirected?: boolean; type?: string } = {}) => {
-    const response = new Response("<html></html>", { headers: { "Content-Type": init.type ?? "text/html" } });
+  const page = (init: { redirected?: boolean } = {}) => {
+    const response = new Response("<html></html>", { headers: { "Content-Type": "text/html" } });
     return Object.defineProperty(response, "redirected", { value: init.redirected ?? false });
   };
 
-  it("keeps a signed-in page, not the sign-in page it may redirect to", async () => {
+  it("keeps the first page of a first visit once the worker starts", async () => {
     vi.stubGlobal("fetch", async () => page());
-    await saveOfflinePage("/dashboard/notes");
-    vi.stubGlobal("fetch", async () => page({ redirected: true }));
-    await saveOfflinePage("/dashboard/chat");
+    const saving = saveOfflinePage("/dashboard/notes");
+    workerReady();
+    await saving;
     expect([...saved.keys()]).toEqual(["/dashboard/notes"]);
   });
 
-  it("does nothing without a service worker to serve it back", async () => {
-    registered = false;
+  it("keeps a signed-in page, not the sign-in page it may redirect to", async () => {
+    workerReady();
+    vi.stubGlobal("fetch", async () => page({ redirected: true }));
+    await saveOfflinePage("/dashboard/chat");
+    expect(saved.size).toBe(0);
+  });
+
+  it("does nothing where no service worker is registered (development)", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    workerReady();
     const fetchPage = vi.fn(async () => page());
     vi.stubGlobal("fetch", fetchPage);
     await saveOfflinePage("/dashboard/notes");

@@ -36,8 +36,9 @@ function isCacheableApi(response) {
 
 async function networkFirst(request, cacheName, keep, fallback, matchOptions = {}) {
   // Opened before the request: if the account signs out (and the app deletes this cache)
-  // while it runs, the answer lands in the deleted cache and is never served to the next one
-  const cache = await caches.open(cacheName);
+  // while it runs, the answer lands in the deleted cache and is never served to the next one.
+  // Storage that can't be opened (blocked, full) must not stop the page loading online
+  const opened = caches.open(cacheName).catch(() => null);
   try {
     const response = await fetch(request);
     // The backend down behind the proxy (5xx) reads like being offline
@@ -46,7 +47,8 @@ async function networkFirst(request, cacheName, keep, fallback, matchOptions = {
       if (cached) return cached;
     }
     // A failed store (quota, Vary: *) must not turn a good answer into the cached one
-    if (response.ok && keep(response)) await put(cache, request, response.clone()).catch(() => undefined);
+    const cache = await opened;
+    if (cache && response.ok && keep(response)) await put(cache, request, response.clone()).catch(() => undefined);
     return response;
   } catch (error) {
     // A 4xx answer is passed on; only a failed connection (or 5xx above) falls back
@@ -58,11 +60,12 @@ async function networkFirst(request, cacheName, keep, fallback, matchOptions = {
 }
 
 async function cacheFirst(request) {
-  const cached = await caches.match(request, { cacheName: STATIC });
+  const cached = await caches.match(request, { cacheName: STATIC }).catch(() => undefined);
   if (cached) return cached;
-  const cache = await caches.open(STATIC);
+  const opened = caches.open(STATIC).catch(() => null);
   const response = await fetch(request);
-  if (response.ok) await put(cache, request, response.clone()).catch(() => undefined);
+  const cache = await opened;
+  if (cache && response.ok) await put(cache, request, response.clone()).catch(() => undefined);
   return response;
 }
 

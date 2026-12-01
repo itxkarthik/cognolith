@@ -108,4 +108,15 @@ describe("service worker", () => {
     onFetch({ request: reload, respondWith: (given) => (answer = given) });
     expect(await (await answer)!.text()).toBe("<html>notes</html>");
   });
+
+  it("still loads online when the cache can't be opened", async () => {
+    const open = fakeCaches.open;
+    fakeCaches.open = async () => { throw new DOMException("blocked", "SecurityError"); };
+    try {
+      network = async () => json({ fresh: true });
+      expect(await (await get("/api/v1/notes/1"))!.json()).toEqual({ fresh: true });
+    } finally {
+      fakeCaches.open = open;
+    }
+  });
 });
