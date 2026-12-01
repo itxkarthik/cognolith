@@ -1,14 +1,37 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Clock3, FileText, FolderOpen, Tags } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NoteEditor } from "@/components/features/notes/NoteEditor";
+import { NoteHistory } from "@/components/features/notes/NoteHistory";
 import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
 import { Separator } from "@/components/ui";
-import { listNotes } from "@/lib/api/notes";
+import { toast } from "sonner";
+
+import {
+  createNoteFromTemplate,
+  createTemplate,
+  deleteFolder,
+  deleteTag,
+  deleteTemplate,
+  getDailyNoteSettings,
+  listTemplates,
+  openDailyNote,
+  updateDailyNoteSettings,
+  exportNotesMarkdown,
+  importNotesMarkdown,
+  listNotes,
+  mergeTag,
+  saveNoteVersion,
+  updateFolder,
+  updateTag,
+} from "@/lib/api/notes";
+import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
+import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
   ensureMarkdown,
   extractMarkdownHeadings,
@@ -16,7 +39,13 @@ import {
   markdownToPlainText,
 } from "@/lib/markdown";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
-import type { NoteResponse } from "@/types";
+import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
+
+// The user's own calendar day, which the server can't know
+function localIsoDate(now = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, {
@@ -74,6 +103,18 @@ function startingDraft(note: NoteResponse, conflict: NoteConflict | null): Draft
 }
 
 export default function NotesPage() {
+  return (
+    <Suspense>
+      <NotesWorkspace />
+    </Suspense>
+  );
+}
+
+function NotesWorkspace() {
+  // Read as state, so a palette link to ?note= or ?new=1 works while this page is open
+  const searchParams = useSearchParams();
+  const requestedNote = searchParams.get("note");
+  const wantsNewNote = searchParams.get("new") === "1";
   const {
     notes,
     total,
@@ -90,6 +131,7 @@ export default function NotesPage() {
     saveNoteDraft,
     resolveNoteConflict,
     restoreNoteConflict,
+    restoreNoteVersion,
     deleteNoteById,
     createFolder,
     createTag,
@@ -99,26 +141,27 @@ export default function NotesPage() {
     setTagFilter,
     clearError,
     fetchNoteById,
+    fetchNotes,
+    fetchFolders,
+    fetchTags,
   } = useNotes();
 
   const [draftsByNoteId, setDraftsByNoteId] = useState<Record<number, DraftState>>({});
   const [isCreatingNote, setIsCreatingNote] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [fetchedVaultNotes, setFetchedVaultNotes] = useState<NoteResponse[]>([]);
   const [isVaultLoading, setIsVaultLoading] = useState(false);
-  const requestedNoteIdRef = useRef<number | null>(null);
   const handledNewNoteQueryRef = useRef(false);
   const deletingNoteIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    if (isLoading || requestedNoteIdRef.current !== null) return;
-
-    const value = new URLSearchParams(window.location.search).get("note");
-    const noteId = value ? Number(value) : null;
-    if (!noteId || !Number.isInteger(noteId)) return;
-
-    requestedNoteIdRef.current = noteId;
+    if (isLoading || !requestedNote) return;
+    // Cleared, so the same link opens the note again after switching away
+    window.history.replaceState(null, "", "/dashboard/notes");
+    const noteId = Number(requestedNote);
+    if (!Number.isInteger(noteId) || noteId <= 0) return;
     queueMicrotask(() => void fetchNoteById(noteId));
-  }, [fetchNoteById, isLoading]);
+  }, [fetchNoteById, isLoading, requestedNote]);
 
   const draft = useMemo(() => {
     if (!selectedNote) {
@@ -216,13 +259,16 @@ export default function NotesPage() {
   }, [createNote, filters.folderId, isCreatingNote, refreshVaultNotes, setFolderFilter, setSelectedNote]);
 
   useEffect(() => {
+    if (!wantsNewNote) {
+      handledNewNoteQueryRef.current = false;
+      return;
+    }
     if (handledNewNoteQueryRef.current || isLoading || isCreatingNote) return;
-    if (new URLSearchParams(window.location.search).get("new") !== "1") return;
 
     handledNewNoteQueryRef.current = true;
-    window.history.replaceState({}, "", "/dashboard/notes");
+    window.history.replaceState(null, "", "/dashboard/notes");
     queueMicrotask(() => void handleCreateNote());
-  }, [handleCreateNote, isCreatingNote, isLoading]);
+  }, [handleCreateNote, isCreatingNote, isLoading, wantsNewNote]);
 
   const handleCreateFolder = useCallback(
     async (parentFolderId?: number | null) => {
@@ -239,9 +285,6 @@ export default function NotesPage() {
     if (!selectedNote) return;
 
     const noteId = selectedNote.id;
-    const confirmed = window.confirm(`Delete note \"${selectedNote.title}\"? This cannot be undone.`);
-    if (!confirmed) return;
-
     deletingNoteIdsRef.current.add(noteId);
     setSelectedNote(null);
     setDraftsByNoteId((prev) => {
@@ -254,10 +297,15 @@ export default function NotesPage() {
       await deleteNoteById(noteId);
       setFetchedVaultNotes((current) => current.filter((note) => note.id !== noteId));
       clearError();
+      showTrashedToast("Note", async () => {
+        await restoreFromTrash("notes", noteId);
+        await refreshVaultNotes();
+        await fetchNoteById(noteId);
+      });
     } finally {
       deletingNoteIdsRef.current.delete(noteId);
     }
-  }, [clearError, deleteNoteById, selectedNote, setSelectedNote]);
+  }, [clearError, deleteNoteById, fetchNoteById, refreshVaultNotes, selectedNote, setSelectedNote]);
 
   const isSavingState = isSaving || isAutoSaving;
   const hasConflict = Boolean(selectedNote && noteConflict?.noteId === selectedNote.id);
@@ -282,6 +330,264 @@ export default function NotesPage() {
       // A newer conflict or a failed save is shown by the banner or the save status
     }
   }, [draft, noteConflict, resolveNoteConflict]);
+
+  // Save what's typed first: a version then includes the last edits, and a pending
+  // autosave can't overwrite a restore afterwards
+  const handleSaveVersion = useCallback(async () => {
+    if (!selectedNote) return;
+    await saveDraft(draft);
+    await saveNoteVersion(selectedNote.id);
+  }, [draft, saveDraft, selectedNote]);
+
+  const handleRestoreVersion = useCallback(
+    async (version: number) => {
+      if (!selectedNote) return;
+      await saveDraft(draft);
+      const restored = await restoreNoteVersion(selectedNote.id, version);
+      setDraftsByNoteId((prev) => ({ ...prev, [restored.id]: draftFromNote(restored) }));
+    },
+    [draft, restoreNoteVersion, saveDraft, selectedNote]
+  );
+
+  // Folder and tag changes reach notes the editor may hold (a deleted folder's notes
+  // move up, a merged tag is renamed), so reload them and the open note
+  const refreshAfterOrganizing = useCallback(async () => {
+    await Promise.all([
+      fetchFolders(),
+      fetchTags(),
+      refreshVaultNotes(),
+      fetchNotes({
+        search: filters.search || undefined,
+        folder_id: filters.folderId ?? undefined,
+        tag_id: filters.tagId ?? undefined,
+        skip: 0,
+        limit: filters.limit,
+      }),
+    ]);
+    if (selectedNoteId !== undefined) await fetchNoteById(selectedNoteId);
+  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, filters, refreshVaultNotes, selectedNoteId]);
+
+  const organize = useCallback(
+    async (action: () => Promise<unknown>, fallback: string) => {
+      try {
+        await action();
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : fallback);
+      } finally {
+        await refreshAfterOrganizing();
+      }
+    },
+    [refreshAfterOrganizing]
+  );
+
+  // Replace (or with `into` null, drop) a tag in every unsaved draft
+  const retagDrafts = useCallback((tagId: number, into: number | null) => {
+    setDraftsByNoteId((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([noteId, value]) => {
+          if (!value.tagIds.includes(tagId)) return [noteId, value];
+          const replaced = value.tagIds.map((id) => (id === tagId ? into : id)).filter((id): id is number => id !== null);
+          return [noteId, { ...value, tagIds: Array.from(new Set(replaced)) }];
+        })
+      )
+    );
+  }, []);
+
+  const handleRenameFolder = useCallback(
+    (folder: NoteFolder) => {
+      const name = window.prompt("Folder name", folder.name)?.trim();
+      if (!name || name === folder.name) return;
+      void organize(() => updateFolder(folder.id, { name }), "The folder could not be renamed.");
+    },
+    [organize]
+  );
+
+  const handleMoveFolder = useCallback(
+    (folder: NoteFolder, parentFolderId: number | null) => {
+      void organize(() => updateFolder(folder.id, { parent_folder_id: parentFolderId }), "The folder could not be moved.");
+    },
+    [organize]
+  );
+
+  const handleDeleteFolder = useCallback(
+    (folder: NoteFolder) => {
+      if (!window.confirm(`Delete the folder "${folder.name}"? Its notes and subfolders move up a level.`)) return;
+      void organize(async () => {
+        await deleteFolder(folder.id);
+        if (filters.folderId === folder.id) setFolderFilter(folder.parent_folder_id ?? null);
+      }, "The folder could not be deleted.");
+    },
+    [filters.folderId, organize, setFolderFilter]
+  );
+
+  const handleRenameTag = useCallback(
+    (tag: NoteTag) => {
+      const name = window.prompt("Tag name", tag.name)?.trim();
+      if (!name || name === tag.name) return;
+      void organize(() => updateTag(tag.id, { name }), "The tag could not be renamed.");
+    },
+    [organize]
+  );
+
+  const handleRecolorTag = useCallback(
+    (tag: NoteTag) => {
+      const color = window.prompt("Tag colour, as a hex code like #3b82f6", tag.color ?? "")?.trim();
+      if (color === undefined || color === (tag.color ?? "")) return;
+      if (color && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) {
+        toast.error("Use a hex colour such as #3b82f6.");
+        return;
+      }
+      void organize(() => updateTag(tag.id, { color: color || null }), "The tag colour could not be changed.");
+    },
+    [organize]
+  );
+
+  const handleDeleteTag = useCallback(
+    (tag: NoteTag) => {
+      if (!window.confirm(`Delete the tag "${tag.name}"? It is removed from its notes.`)) return;
+      void organize(async () => {
+        await deleteTag(tag.id);
+        retagDrafts(tag.id, null);
+        if (filters.tagId === tag.id) setTagFilter(null);
+      }, "The tag could not be deleted.");
+    },
+    [filters.tagId, organize, retagDrafts, setTagFilter]
+  );
+
+  const handleMergeTag = useCallback(
+    (tag: NoteTag, into: NoteTag) => {
+      if (!window.confirm(`Merge "${tag.name}" into "${into.name}"? Its notes get "${into.name}" and "${tag.name}" is deleted.`)) return;
+      void organize(async () => {
+        await mergeTag(tag.id, into.id);
+        retagDrafts(tag.id, into.id);
+        if (filters.tagId === tag.id) setTagFilter(into.id);
+      }, "The tags could not be merged.");
+    },
+    [filters.tagId, organize, retagDrafts, setTagFilter]
+  );
+
+  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  const [dailySettings, setDailySettings] = useState<DailyNoteSettings>({ folder_id: null, template_id: null });
+
+  const loadTemplates = useCallback(async () => {
+    try {
+      const [loaded, settings] = await Promise.all([listTemplates(), getDailyNoteSettings()]);
+      setTemplates(loaded);
+      setDailySettings(settings);
+    } catch {
+      // The menu just stays empty; the actions report their own errors
+    }
+  }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => void loadTemplates());
+  }, [loadTemplates]);
+
+  // Create or open a note on the server, then show it
+  const openCreated = useCallback(
+    async (make: () => Promise<NoteResponse>, fallback: string) => {
+      let noteId: number | undefined;
+      await organize(async () => {
+        noteId = (await make()).id;
+      }, fallback);
+      if (noteId !== undefined) await fetchNoteById(noteId);
+    },
+    [fetchNoteById, organize]
+  );
+
+  const handleOpenToday = useCallback(() => {
+    void openCreated(async () => {
+      const note = await openDailyNote(localIsoDate());
+      await loadTemplates(); // the first daily note may have made the "Daily" folder the setting
+      return note;
+    }, "Today's note could not be opened.");
+  }, [loadTemplates, openCreated]);
+
+  const handleUseTemplate = useCallback(
+    (template: NoteTemplate) => {
+      const title = window.prompt("Note title", template.name)?.trim();
+      if (!title) return;
+      void openCreated(
+        () => createNoteFromTemplate(template.id, { date: localIsoDate(), title, folder_id: filters.folderId }),
+        "The note could not be created from the template."
+      );
+    },
+    [filters.folderId, openCreated]
+  );
+
+  const handleSaveAsTemplate = useCallback(() => {
+    if (!selectedNote || !draft.content.trim()) return;
+    const name = window.prompt("Template name", draft.title || selectedNote.title)?.trim();
+    if (!name) return;
+    createTemplate({ name, content: draft.content })
+      .then(() => {
+        toast.success(`Saved "${name}" as a template`);
+        return loadTemplates();
+      })
+      .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be saved."));
+  }, [draft.content, draft.title, loadTemplates, selectedNote]);
+
+  const handleDeleteTemplate = useCallback(
+    (template: NoteTemplate) => {
+      if (!window.confirm(`Delete the template "${template.name}"? Notes made from it are kept.`)) return;
+      deleteTemplate(template.id)
+        .then(loadTemplates)
+        .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be deleted."));
+    },
+    [loadTemplates]
+  );
+
+  const changeDailySettings = useCallback(
+    (change: Partial<DailyNoteSettings>) => {
+      updateDailyNoteSettings(change)
+        .then((saved) => {
+          setDailySettings(saved);
+          toast.success("Daily notes updated");
+        })
+        .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The setting could not be saved."));
+    },
+    []
+  );
+
+  const handleExport = useCallback(
+    async (scope: "all" | "folder" | "note") => {
+      try {
+        const params =
+          scope === "note" && selectedNoteId !== undefined
+            ? { note_id: selectedNoteId }
+            : scope === "folder" && filters.folderId !== null
+              ? { folder_id: filters.folderId }
+              : {};
+        const blob = await exportNotesMarkdown(params);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `cognolith-notes-${new Date().toISOString().slice(0, 10)}.zip`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } catch (caught) {
+        toast.error(caught instanceof Error ? caught.message : "The export failed.");
+      }
+    },
+    [filters.folderId, selectedNoteId]
+  );
+
+  const handleImport = useCallback(
+    (file: File) => {
+      void organize(async () => {
+        const result = await importNotesMarkdown(file, filters.folderId);
+        const skipped = result.skipped_count ? `, ${result.skipped_count} skipped` : "";
+        toast(`Imported ${result.notes_created} ${result.notes_created === 1 ? "note" : "notes"}${skipped}`, {
+          description: result.skipped
+            .slice(0, 5)
+            .map((item) => `${item.path}: ${item.reason}`)
+            .join("\n") || undefined,
+        });
+      }, "The import failed.");
+    },
+    [filters.folderId, organize]
+  );
+
   const selectedFolderName = useMemo(() => {
     if (filters.folderId === null) {
       return "All notes";
@@ -359,9 +665,26 @@ export default function NotesPage() {
             if (!name?.trim()) return;
             void createTag({ name: name.trim(), color: "#a1a1aa" });
           }}
+          onRenameFolder={handleRenameFolder}
+          onMoveFolder={handleMoveFolder}
+          onDeleteFolder={handleDeleteFolder}
+          onRenameTag={handleRenameTag}
+          onRecolorTag={handleRecolorTag}
+          onMergeTag={handleMergeTag}
+          onDeleteTag={handleDeleteTag}
+          onExport={(scope) => void handleExport(scope)}
+          onImport={handleImport}
+          templates={templates}
+          dailySettings={dailySettings}
+          onOpenToday={handleOpenToday}
+          onUseTemplate={handleUseTemplate}
+          onSaveAsTemplate={handleSaveAsTemplate}
+          onDeleteTemplate={handleDeleteTemplate}
+          onSetDailyTemplate={(templateId) => changeDailySettings({ template_id: templateId })}
+          onSetDailyFolder={(folderId) => changeDailySettings({ folder_id: folderId })}
         />
 
-        <div className="relative min-h-0 border-r border-border bg-background">
+        <div className="relative min-h-0 border-border bg-background xl:border-r">
           {(isLoading || isVaultLoading || isCreatingNote) && !selectedNote ? (
             <div className="absolute inset-x-0 top-0 z-10 border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">
               Loading vault...
@@ -405,9 +728,21 @@ export default function NotesPage() {
               });
             }}
             onDelete={handleDeleteSelected}
+            onOpenHistory={() => setIsHistoryOpen(true)}
             isDeleting={isDeleting}
             className="min-h-0 border-0 xl:flex xl:h-full xl:flex-col"
           />
+          {selectedNote ? (
+            <NoteHistory
+              noteId={selectedNote.id}
+              title={draft.title}
+              content={draft.content}
+              open={isHistoryOpen}
+              onOpenChange={setIsHistoryOpen}
+              onSaveVersion={handleSaveVersion}
+              onRestore={handleRestoreVersion}
+            />
+          ) : null}
         </div>
 
         <aside className="min-h-0 border-t border-border bg-background xl:border-l xl:border-t-0">

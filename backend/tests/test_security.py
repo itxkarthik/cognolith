@@ -175,15 +175,11 @@ class TestDocumentValidation:
     def test_document_create_xss_title(self):
         """XSS attempt in document title should be rejected."""
         response = client.post(
-            "/api/v1/documents",
-            json={"title": "<iframe src='http://evil.com'></iframe>", "tags": []},
-            headers={
-                "Authorization": "Bearer fake-token",
-                "X-CSRF-Token": "fake-token",
-            },
+            "/api/v1/notes/",
+            json={"title": "<iframe src='http://evil.com'></iframe>", "content": "body"},
+            headers={"Authorization": "Bearer fake-token"},
         )
-        # Should fail auth or validation
-        assert response.status_code in [401, 403, 422]
+        assert response.status_code == 401
 
 
 class TestCSRFProtection:
@@ -215,17 +211,14 @@ class TestCSRFProtection:
         # Should fail with 403 Forbidden or 401 Unauthorized
         assert response.status_code in [401, 403, 422]
 
-    def test_csrf_protection_put_without_token(self):
-        """PUT without CSRF token should be rejected."""
-        response = client.put(
+    def test_a_bearer_write_without_csrf_token_still_needs_a_valid_token(self):
+        """Bearer writes skip the CSRF check, so a bad token must still be refused."""
+        response = client.patch(
             "/api/v1/notes/1",
             json={"title": "Updated Note"},
-            headers={
-                "Authorization": "Bearer fake-token"
-                # No X-CSRF-Token header
-            },
+            headers={"Authorization": "Bearer fake-token"},
         )
-        assert response.status_code in [401, 403, 422]
+        assert response.status_code == 401
 
     def test_csrf_protection_delete_without_token(self):
         """DELETE without CSRF token should be rejected."""

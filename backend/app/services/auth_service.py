@@ -1,13 +1,15 @@
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
+from uuid import uuid4
 
-from sqlmodel import Session, col, update
+from fastapi import Request
+from sqlmodel import Session, col, func, select, update
 
 from app import crud  # type: ignore[attr-defined]
 from app.core import security
 from app.core.config import settings
-from app.models.user import User
+from app.models.user import RefreshToken, User
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,31 @@ class RefreshAlreadyRotatedError(ValueError):
         super().__init__("Refresh token was already rotated by a concurrent refresh")
 
 
+class ClientInfo(NamedTuple):
+    """The device a request came from, recorded on its sign-in session."""
+
+    user_agent: str | None
+    ip_address: str | None
+
+
+def client_info(request: Request) -> ClientInfo:
+    # request.client honours X-Forwarded-For only from FORWARDED_ALLOW_IPS proxies
+    return ClientInfo(
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+    )
+
+
+class SignInSession(NamedTuple):
+    family_id: str
+    user_agent: str | None
+    ip_address: str | None
+    signed_in_at: datetime
+    last_used_at: datetime
+    expires_at: datetime
+    current: bool
+
+
 class TokenPair(NamedTuple):
     """Response model for token creation - contains both JWT and refresh token."""
 
@@ -35,7 +62,12 @@ class TokenPair(NamedTuple):
     token_type: str = "bearer"
 
 
-def create_token_pair(session: Session, user: User, family_id: str | None = None) -> TokenPair:
+def create_token_pair(
+    session: Session,
+    user: User,
+    family_id: str | None = None,
+    client: ClientInfo | None = None,
+) -> TokenPair:
     """
     Create a new access token + refresh token pair for a user.
 
@@ -57,9 +89,13 @@ def create_token_pair(session: Session, user: User, family_id: str | None = None
     if user.id is None:
         raise ValueError("User must be persisted before tokens can be created")
     user_id = user.id
+    family_id = family_id or uuid4().hex
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = security.create_access_token(
-        subject=user_id, expires_delta=access_token_expires, token_version=user.token_version
+        subject=user_id,
+        expires_delta=access_token_expires,
+        token_version=user.token_version,
+        family_id=family_id,
     )
 
     # Create refresh token (long-lived, single-use)
@@ -70,6 +106,8 @@ def create_token_pair(session: Session, user: User, family_id: str | None = None
         raw_token=raw_refresh_token,
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         family_id=family_id,
+        user_agent=client.user_agent if client else None,
+        ip_address=client.ip_address if client else None,
     )
 
     return TokenPair(
@@ -80,6 +118,7 @@ def create_token_pair(session: Session, user: User, family_id: str | None = None
 def refresh_access_token_from_refresh(
     session: Session,
     refresh_token: str,
+    client: ClientInfo | None = None,
 ) -> TokenPair:
     """
     Exchange a valid refresh token for a new access + refresh token pair.
@@ -152,7 +191,9 @@ def refresh_access_token_from_refresh(
     # and that commit releases the locks
     crud.revoke_refresh_token(session=session, db_token=db_token)
 
-    return create_token_pair(session=session, user=user, family_id=db_token.family_id)
+    return create_token_pair(
+        session=session, user=user, family_id=db_token.family_id, client=client
+    )
 
 
 def _within_reuse_grace(revoked_at: datetime | None, now: datetime) -> bool:
@@ -220,6 +261,60 @@ def revoke_refresh_token_family(session: Session, refresh_token: str, user_id: i
         session.rollback()
         return
     crud.revoke_refresh_token_family(session=session, family_id=db_token.family_id)
+
+
+def list_sign_in_sessions(
+    session: Session, user_id: int, current_refresh_token: str | None
+) -> list[SignInSession]:
+    """The user's live sign-ins, most recently used first."""
+    now = datetime.now(UTC)
+    live = session.exec(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user_id,
+            col(RefreshToken.revoked).is_(False),
+            RefreshToken.expires_at > now,
+        )
+    ).all()
+    families = {token.family_id for token in live}
+    started = dict(
+        session.exec(
+            select(RefreshToken.family_id, func.min(RefreshToken.created_at))
+            .where(RefreshToken.user_id == user_id, col(RefreshToken.family_id).in_(families))
+            .group_by(col(RefreshToken.family_id))
+        ).all()
+    )
+    current_family = None
+    if current_refresh_token:
+        current = crud.get_refresh_token_by_hash(
+            session=session, hashed_token=security.hash_refresh_token(current_refresh_token)
+        )
+        current_family = current.family_id if current and current.user_id == user_id else None
+    # One live token per family; it was issued at the session's last refresh
+    sessions = {
+        token.family_id: SignInSession(
+            family_id=token.family_id,
+            user_agent=token.user_agent,
+            ip_address=token.ip_address,
+            signed_in_at=started.get(token.family_id, token.created_at),
+            last_used_at=token.created_at,
+            expires_at=token.expires_at,
+            current=token.family_id == current_family,
+        )
+        for token in sorted(live, key=lambda item: item.created_at)
+    }
+    return sorted(sessions.values(), key=lambda item: item.last_used_at, reverse=True)
+
+
+def revoke_sign_in_session(session: Session, user_id: int, family_id: str) -> bool:
+    """
+    Sign one session out. Its access tokens carry the family and stop working with
+    it. False when the user has no such live session.
+    """
+    # Same lock order as rotation, so a concurrent refresh can't slip a token past us
+    crud.lock_user(session=session, user_id=user_id)
+    return crud.revoke_user_refresh_token_family(
+        session=session, user_id=user_id, family_id=family_id
+    )
 
 
 def revoke_all_user_tokens(session: Session, user_id: int) -> None:

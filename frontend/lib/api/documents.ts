@@ -18,6 +18,8 @@ export interface UploadDocumentPayload {
 	title?: string;
 	tags?: string[];
 	language?: string;
+	// Upload even if the same file is already in the library
+	allowDuplicate?: boolean;
 }
 
 export async function listDocuments(
@@ -56,12 +58,25 @@ export async function uploadDocument(
 	}
 
 	formData.append("language", payload.language?.trim() || "en");
+	if (payload.allowDuplicate) formData.append("allow_duplicate", "true");
 
 	const response = await apiClient.post<DocumentResponse>(
 		"/documents/upload",
 		formData
 	);
 
+	return response.data;
+}
+
+// The server fetches the page; it refuses private and local addresses
+export async function createDocumentFromUrl(url: string): Promise<DocumentResponse> {
+	const response = await apiClient.post<DocumentResponse>("/documents/from-url", { url });
+	return response.data;
+}
+
+// Extract and embed again; the document is "processing" until that finishes
+export async function reprocessDocument(id: number): Promise<DocumentResponse> {
+	const response = await apiClient.post<DocumentResponse>(`/documents/${id}/reprocess`);
 	return response.data;
 }
 

@@ -133,10 +133,11 @@ def _capture_email_change(monkeypatch) -> tuple[dict[str, str], list[str]]:
     def capture_notice(
         *, recipient: str, subject: str, body: str, recipient_name: str | None = None
     ) -> None:
-        notices.append(recipient)
+        if not subject.startswith("New sign-in"):  # every sign-in sends one of those
+            notices.append(recipient)
 
     monkeypatch.setattr("app.api.routes.user.send_email_change_code", capture_code)
-    monkeypatch.setattr("app.api.routes.user.send_security_notice", capture_notice)
+    monkeypatch.setattr("app.services.email_service.send_security_notice", capture_notice)
     return delivered, notices
 
 

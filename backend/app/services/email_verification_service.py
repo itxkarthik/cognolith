@@ -16,6 +16,9 @@ RESEND_COOLDOWN = timedelta(seconds=60)
 SEND_WINDOW = timedelta(hours=1)
 MAX_SENDS_PER_WINDOW = 5
 MAX_FAILED_ATTEMPTS = 5
+# Passed as `address` to bind a code to a password reset. It has no "@", so it can't
+# match an email-change address, and a reset code can't verify or change an email
+RESET_CODE_PURPOSE = "account-reset"
 
 
 class VerificationError(ValueError):
@@ -60,13 +63,22 @@ def _hash_code(*, user_id: int, code: str, address: str | None) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()
 
 
+def _purpose(address: str | None) -> str:
+    return "reset" if address == RESET_CODE_PURPOSE else "email"
+
+
+def _record(session: Session, user_id: int, address: str | None) -> EmailVerificationCode | None:
+    # Locked until commit: checks made at the same time must each count their failed try
+    return session.get(EmailVerificationCode, (user_id, _purpose(address)), with_for_update=True)
+
+
 def issue_verification_code(
     *, session: Session, user: User, now: datetime | None = None, address: str | None = None
 ) -> IssuedVerificationCode:
     """Issue a new code for the user; pass `address` to bind it to an email change."""
     user_id = _require_user_id(user)
     issued_at = _as_utc(now or datetime.now(UTC))
-    record = session.get(EmailVerificationCode, user_id)
+    record = _record(session, user_id, address)
 
     if record is not None:
         if issued_at < _as_utc(record.resend_available_at):
@@ -85,6 +97,7 @@ def issue_verification_code(
     if record is None:
         record = EmailVerificationCode(
             user_id=user_id,
+            purpose=_purpose(address),
             code_hash=_hash_code(user_id=user_id, code=code, address=address),
             expires_at=expires_at,
             resend_available_at=resend_available_at,
@@ -125,7 +138,7 @@ def check_verification_code(
     """
     user_id = _require_user_id(user)
     checked_at = _as_utc(now or datetime.now(UTC))
-    record = session.get(EmailVerificationCode, user_id)
+    record = _record(session, user_id, address)
     if record is None or record.consumed_at is not None:
         raise InvalidVerificationCodeError("Invalid verification code")
     if checked_at > _as_utc(record.expires_at):

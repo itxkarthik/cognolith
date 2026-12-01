@@ -91,11 +91,8 @@ def _bearer_sign_in() -> dict[str, str]:
 
 
 def _bearer_write(path: str, bearer: dict[str, str], body: dict[str, str], method: str = "POST") -> Any:
-    # The CSRF middleware also checks bearer writes, so a script reads the cookie first
-    client = TestClient(app)
-    client.get(f"{API}/users/me", headers=bearer)
-    csrf = {"X-CSRF-Token": client.cookies.get(settings.CSRF_COOKIE_NAME) or ""}
-    return client.request(method, f"{API}{path}", json=body, headers=bearer | csrf)
+    # A fresh client with no cookies and no CSRF token, like a script
+    return TestClient(app).request(method, f"{API}{path}", json=body, headers=bearer)
 
 
 def _me_status(bearer: dict[str, str]) -> int:
@@ -110,7 +107,7 @@ def test_bearer_clients_get_a_new_access_token_after_credential_changes(
     monkeypatch.setattr(
         "app.api.routes.user.send_email_change_code", lambda *, code, **_: sent.append(code)
     )
-    monkeypatch.setattr("app.api.routes.user.send_security_notice", lambda **_: None)
+    monkeypatch.setattr("app.services.email_service.send_security_notice", lambda **_: None)
     _create_user(session)
     old = _bearer_sign_in()
 

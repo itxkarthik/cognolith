@@ -59,3 +59,49 @@ def _is_final_answer(message: ChatMessages) -> bool:
 def _history_entry(message: ChatMessages) -> dict[str, Any]:
     role = message.role.value if isinstance(message.role, ChatRole) else str(message.role)
     return {"role": role, "content": message.content, "sources": message.sources}
+
+
+def ordered_thread(messages: Sequence[ChatMessages]) -> list[ChatMessages]:
+    """
+    Display order, as the chat page shows it (frontend lib/chatThread.ts): each
+    assistant reply follows the question it answers, so a retry of an earlier reply
+    sits beside that question instead of at the end. Replies record
+    `reply_to_message_id`; older retries only `retry_of`, placed after what they retried.
+    """
+    chronological = sorted(messages, key=lambda message: message.id or 0)
+    by_id = {message.id: message for message in chronological}
+    children: dict[int, list[ChatMessages]] = {}
+    roots: list[ChatMessages] = []
+    for message in chronological:
+        anchor = _anchor(message, by_id) if message.role == ChatRole.assistant else None
+        if anchor is None:
+            roots.append(message)
+        else:
+            children.setdefault(anchor, []).append(message)
+
+    ordered: list[ChatMessages] = []
+    placed: set[int | None] = set()
+
+    def place(message: ChatMessages) -> None:
+        if message.id in placed:
+            return
+        placed.add(message.id)
+        ordered.append(message)
+        for child in children.get(message.id or 0, []):
+            place(child)
+
+    for message in roots:
+        place(message)
+    # Anything left (an anchor cycle in bad data) keeps its chronological place at the end
+    for message in chronological:
+        place(message)
+    return ordered
+
+
+def _anchor(message: ChatMessages, by_id: dict[int | None, ChatMessages]) -> int | None:
+    metadata = message.generation_metadata or {}
+    for key in (REPLY_TO_KEY, "retry_of"):
+        value = metadata.get(key)
+        if isinstance(value, int) and value != message.id and value in by_id:
+            return value
+    return None

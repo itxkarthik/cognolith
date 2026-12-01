@@ -8,6 +8,8 @@ import {
 	type ListDocumentsParams,
 	type UploadDocumentPayload,
 } from "@/lib/api/documents";
+import { restoreFromTrash } from "@/lib/api/trash";
+import { showTrashedToast } from "@/lib/utils/undoToast";
 import type { DocumentResponse } from "@/types";
 
 interface DocumentState {
@@ -114,7 +116,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 			const message =
 				error instanceof Error ? error.message : "Failed to upload document.";
 			set({ isUploading: false, error: message });
-			throw new Error(message);
+			// The original error, so callers can read its details (a duplicate's id)
+			throw error instanceof Error ? error : new Error(message);
 		}
 	},
 
@@ -129,6 +132,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 					state.selectedDocument?.id === id ? null : state.selectedDocument,
 				isDeleting: false,
 			}));
+			showTrashedToast("Document", async () => {
+				await restoreFromTrash("documents", id);
+				await get().fetchDocuments(get().lastQuery);
+			});
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : "Failed to delete document.";

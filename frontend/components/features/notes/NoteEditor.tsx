@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3, Save, Trash2 } from "lucide-react";
+import { Clock3, History, Save, Trash2 } from "lucide-react";
 
 import { MarkdownEditor } from "@/components/editors/MarkdownEditor";
 import { cn } from "@/lib/utils/cn";
@@ -19,6 +19,7 @@ interface NoteEditorProps {
   onContentChange: (content: string) => void;
   onToggleTag: (tagId: number) => void;
   onDelete: () => Promise<void>;
+  onOpenHistory: () => void;
   isDeleting?: boolean;
   className?: string;
 }
@@ -36,6 +37,7 @@ export function NoteEditor({
   onContentChange,
   onToggleTag,
   onDelete,
+  onOpenHistory,
   isDeleting = false,
   className,
 }: NoteEditorProps) {
@@ -64,6 +66,14 @@ export function NoteEditor({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            className="inline-flex items-center gap-2 rounded-sm border border-border px-3 py-2 text-sm text-foreground hover:bg-muted"
+          >
+            <History className="h-4 w-4" />
+            History
+          </button>
           <button
             type="button"
             onClick={() => {

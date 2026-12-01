@@ -7,18 +7,26 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, true
+from sqlalchemy import delete, exists, func, or_, true
 from sqlalchemy.orm import joinedload
+from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import Session, col, select
 
 from app.ai.rag import RAGResult, run_rag_pipeline
 from app.core.exceptions import AIServiceUnavailableError
-from app.models.chat import ChatMessages, ChatRole, ChatSession
+from app.models.chat import ChatGenerationStatus, ChatMessages, ChatRole, ChatSession
 from app.models.note import Notes
 from app.models.user import User
-from app.schemas.chat import ChatCreate, ChatMessageCreate, ChatMessagePreview, ChatSessionSummary
+from app.schemas.chat import (
+    ChatCreate,
+    ChatMessageCreate,
+    ChatMessagePreview,
+    ChatSessionSummary,
+    ChatSessionUpdate,
+)
 from app.services.chat_generation import generation_coordinator
-from app.services.chat_history import build_conversation_history
+from app.services.chat_history import build_conversation_history, ordered_thread
+from app.utils.search import contains_ignoring_case
 from app.utils.text_processing import create_content_preview
 
 logger = logging.getLogger(__name__)
@@ -71,7 +79,12 @@ LAST_MESSAGE_PREVIEW_CHARS = 300
 
 
 def list_chat_sessions(
-    *, session: Session, current_user: User, skip: int = 0, limit: int = 20
+    *,
+    session: Session,
+    current_user: User,
+    skip: int = 0,
+    limit: int = 20,
+    search: str | None = None,
 ) -> tuple[list[ChatSessionSummary], int]:
     """
     One page of the user's chat sessions, newest activity first, without their messages.
@@ -80,13 +93,21 @@ def list_chat_sessions(
     message, both computed in the query: the sidebar used to load every message of
     every listed session just to show one line.
     """
+    owned: list[ColumnElement[bool]] = [col(ChatSession.user_id) == current_user.id]
+    term = (search or "").strip()
+    if term:
+        # The title, or anything said in the chat
+        owned.append(
+            or_(
+                contains_ignoring_case(ChatSession.title, term),
+                exists().where(
+                    col(ChatMessages.session_id) == col(ChatSession.id),
+                    contains_ignoring_case(ChatMessages.content, term),
+                ),
+            )
+        )
     total_count = (
-        session.exec(
-            select(func.count())
-            .select_from(ChatSession)
-            .where(ChatSession.user_id == current_user.id)
-        ).one()
-        or 0
+        session.exec(select(func.count()).select_from(ChatSession).where(*owned)).one() or 0
     )
 
     message_count = (
@@ -117,8 +138,12 @@ def list_chat_sessions(
             last_message.c.preview,
         )
         .outerjoin(last_message, true())
-        .where(ChatSession.user_id == current_user.id)
-        .order_by(col(ChatSession.last_message_at).desc(), col(ChatSession.id).desc())
+        .where(*owned)
+        .order_by(
+            col(ChatSession.is_pinned).desc(),
+            col(ChatSession.last_message_at).desc(),
+            col(ChatSession.id).desc(),
+        )
         .limit(limit)
         .offset(skip)
     ).all()
@@ -148,6 +173,7 @@ def _session_summary(
         description=chat_session.description,
         is_archived=chat_session.is_archived,
         is_pinned=chat_session.is_pinned,
+        llm_model=chat_session.llm_model,
         last_message_at=chat_session.last_message_at,
         created_at=chat_session.created_at,
         updated_at=chat_session.updated_at,
@@ -196,6 +222,7 @@ def _generate_and_store_reply(
             conversation_history=build_conversation_history(
                 getattr(chat_session, "messages", [])
             ),
+            model=getattr(chat_session, "llm_model", None),
         )
     except Exception as exc:
         session.rollback()
@@ -227,6 +254,52 @@ def _generate_and_store_reply(
     session.commit()
     session.refresh(assistant_message)
     return user_message, assistant_message
+
+
+def update_chat_session(
+    *, session: Session, current_user: User, chat_session_id: int, payload: ChatSessionUpdate
+) -> ChatSession:
+    chat_session = get_chat_session_by_id(
+        session=session, current_user=current_user, chat_session_id=chat_session_id
+    )
+    for field in payload.model_fields_set:
+        value = getattr(payload, field)
+        if value is None and field != "llm_model":
+            continue  # only the model can be cleared
+        setattr(chat_session, field, value)
+    session.add(chat_session)
+    session.commit()
+    session.refresh(chat_session)
+    return chat_session
+
+
+def delete_chat_session(*, session: Session, current_user: User, chat_session_id: int) -> None:
+    """Delete a chat and its messages, which the database removes with it."""
+    get_chat_session_by_id(
+        session=session, current_user=current_user, chat_session_id=chat_session_id
+    )
+    if generation_coordinator.is_session_active(chat_session_id):
+        raise HTTPException(status_code=409, detail="Stop the reply being written first.")
+    session.exec(delete(ChatSession).where(col(ChatSession.id) == chat_session_id))
+    session.commit()
+
+
+def export_chat_markdown(*, session: Session, current_user: User, chat_session_id: int) -> str:
+    """The chat as Markdown: each question and each answer that finished."""
+    chat_session = get_chat_session_by_id(
+        session=session, current_user=current_user, chat_session_id=chat_session_id
+    )
+    lines = [f"# {chat_session.title or 'Chat'}", ""]
+    for message in ordered_thread(chat_session.messages):
+        finished = message.role == ChatRole.user or message.generation_status in {
+            None,
+            ChatGenerationStatus.completed,
+        }
+        if not finished or not message.content.strip():
+            continue
+        speaker = "You" if message.role == ChatRole.user else "Assistant"
+        lines += [f"**{speaker}** · {message.created_at:%Y-%m-%d %H:%M} UTC", "", message.content.strip(), ""]
+    return "\n".join(lines)
 
 
 def convert_chat_to_note(
@@ -315,6 +388,7 @@ def _invoke_rag(
     current_user: User,
     query: str,
     conversation_history: list[dict[str, Any]] | None = None,
+    model: str | None = None,
 ) -> RAGResult:
     if current_user.id is None:
         raise HTTPException(status_code=400, detail="Invalid user context")
@@ -324,6 +398,7 @@ def _invoke_rag(
         user_id=current_user.id,
         query=query,
         conversation_history=conversation_history,
+        model=model,
     )
 
 

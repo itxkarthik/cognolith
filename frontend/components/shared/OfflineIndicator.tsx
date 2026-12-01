@@ -2,11 +2,27 @@
 
 import { useNetworkStatus } from '@/lib/hooks/useNetworkStatus';
 import { WifiOff, CheckCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+
+import { saveOfflinePage } from '@/lib/utils/offlineCache';
 
 export function OfflineIndicator() {
   const { isOnline } = useNetworkStatus();
   const [show, setShow] = useState(false);
+  const pathname = usePathname();
+
+  const isFirstPage = useRef(true);
+
+  // Pages opened through the app's own links load in the background, so the service
+  // worker never sees them as pages: each one is saved here for an offline reload
+  useEffect(() => {
+    const first = isFirstPage.current;
+    isFirstPage.current = false;
+    // A full load the service worker handled is saved already; on a first visit it wasn't running
+    if (first && navigator.serviceWorker?.controller) return;
+    if (pathname?.startsWith('/dashboard')) void saveOfflinePage(pathname);
+  }, [pathname]);
 
   useEffect(() => {
     let timeoutId: ReturnType<typeof setTimeout>;

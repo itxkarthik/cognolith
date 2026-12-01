@@ -1,6 +1,7 @@
 "use client";
 
-import { Bot, RefreshCw, UserRound } from "lucide-react";
+import { Bot, Pencil, RefreshCw, UserRound } from "lucide-react";
+import { useState } from "react";
 
 import type { ChatMessageResponse } from "@/types";
 
@@ -11,10 +12,14 @@ interface ChatMessageProps {
   message: ChatMessageResponse;
   isStreaming?: boolean;
   onRetry?: (messageId: number) => Promise<void>;
+  // Absent while a reply is being written
+  onEdit?: (messageId: number, content: string) => Promise<void>;
 }
 
-export function ChatMessage({ message, isStreaming = false, onRetry }: ChatMessageProps) {
+export function ChatMessage({ message, isStreaming = false, onRetry, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
+  const [draft, setDraft] = useState<string | null>(null);
+  const canEdit = isUser && message.id > 0 && onEdit !== undefined;
   const timestamp = new Date(message.created_at).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
@@ -28,13 +33,40 @@ export function ChatMessage({ message, isStreaming = false, onRetry }: ChatMessa
             {isUser ? <UserRound className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
             <span>{isUser ? "You" : "Assistant"}</span>
           </div>
-          <span>{timestamp}</span>
+          <span className="flex items-center gap-2">
+            {canEdit && draft === null ? (
+              <button type="button" onClick={() => setDraft(message.content)} aria-label="Edit message" className="hover:text-foreground">
+                <Pencil className="h-3 w-3" />
+              </button>
+            ) : null}
+            {timestamp}
+          </span>
         </div>
 
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-          {message.content}
-          {isStreaming ? <span className="ml-1 inline-block animate-pulse text-muted-foreground">|</span> : null}
-        </p>
+        {draft !== null ? (
+          <form
+            className="space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const content = draft.trim();
+              if (!content || !onEdit) return;
+              setDraft(null);
+              void onEdit(message.id, content).catch(() => undefined); // the store shows the error
+            }}
+          >
+            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} autoFocus aria-label="Edited message" className="w-full resize-y border border-border bg-background p-2 text-sm" />
+            <p className="text-[11px] text-muted-foreground">The answers after this message will be replaced.</p>
+            <div className="flex justify-end gap-2 text-xs">
+              <button type="button" onClick={() => setDraft(null)} className="border border-border px-2 py-1 hover:bg-accent">Cancel</button>
+              <button type="submit" disabled={!draft.trim() || !onEdit} className="border border-border bg-primary px-2 py-1 text-primary-foreground disabled:opacity-60">Send</button>
+            </div>
+          </form>
+        ) : (
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+            {message.content}
+            {isStreaming ? <span className="ml-1 inline-block animate-pulse text-muted-foreground">|</span> : null}
+          </p>
+        )}
 
         {!isUser ? <SourceReference sources={message.sources} /> : null}
         {!isUser && message.generation_metadata?.repairing && isStreaming ? <p className="mt-2 text-xs text-muted-foreground">Improving grounding...</p> : null}

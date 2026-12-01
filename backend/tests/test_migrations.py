@@ -44,7 +44,29 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0018_timezone_aware_timestamps"
+    assert script.get_current_head() == "0025_reset_codes_own_row"
+    assert (
+        script.get_revision("0025_reset_codes_own_row").down_revision
+        == "0024_sessions_and_two_factor"
+    )
+    assert (
+        script.get_revision("0024_sessions_and_two_factor").down_revision
+        == "0023_chat_session_model"
+    )
+    assert (
+        script.get_revision("0023_chat_session_model").down_revision
+        == "0022_document_content_hash"
+    )
+    assert (
+        script.get_revision("0022_document_content_hash").down_revision
+        == "0021_document_source_url"
+    )
+    assert script.get_revision("0021_document_source_url").down_revision == "0020_daily_notes"
+    assert script.get_revision("0020_daily_notes").down_revision == "0019_trash_deleted_at"
+    assert (
+        script.get_revision("0019_trash_deleted_at").down_revision
+        == "0018_timezone_aware_timestamps"
+    )
     assert (
         script.get_revision("0018_timezone_aware_timestamps").down_revision
         == "0017_note_versions_table"
@@ -746,6 +768,54 @@ def test_timestamp_migration_keeps_each_stored_instant() -> None:
     command.upgrade(config, "head")
 
 
+def test_trash_migration_starts_the_retention_period_for_deleted_rows() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0018_timezone_aware_timestamps")
+    with engine.begin() as connection:
+        _insert_user(connection, "trash@example.com")
+        for title, deleted in (("kept", False), ("trashed", True)):
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO notes (
+                        created_at, updated_at, portable_id, user_id, title, content,
+                        content_type, ai_generated, is_favorite, is_archived, is_pinned,
+                        version, is_public, is_locked, is_deleted, last_accessed_at,
+                        last_edited_at
+                    ) SELECT NOW(), NOW(), gen_random_uuid(), id, :title, 'text', 'markdown',
+                        false, false, false, false, 1, false, false, :deleted, NOW(), NOW()
+                    FROM users
+                    """
+                ),
+                {"title": title, "deleted": deleted},
+            )
+
+    command.upgrade(config, "head")
+
+    with engine.begin() as connection:
+        rows = {
+            row.title: row.dated
+            for row in connection.execute(
+                text("SELECT title, deleted_at IS NOT NULL AS dated FROM notes")
+            )
+        }
+        assert rows == {"kept": False, "trashed": True}
+    command.downgrade(config, "0018_timezone_aware_timestamps")
+    with engine.begin() as connection:
+        columns = connection.execute(
+            text(
+                "SELECT table_name FROM information_schema.columns WHERE column_name = 'deleted_at'"
+            )
+        ).scalars().all()
+        assert set(columns) & {"notes", "documents"} == set()
+        connection.execute(text("DELETE FROM notes"))
+        connection.execute(text("DELETE FROM users"))
+    command.upgrade(config, "head")
+
+
 def _naive_timestamp_columns(connection: Connection) -> set[str]:
     rows = connection.execute(
         text(
@@ -754,3 +824,25 @@ def _naive_timestamp_columns(connection: Connection) -> set[str]:
         )
     )
     return {f"{row.table_name}.{row.column_name}" for row in rows}
+
+
+def test_daily_notes_migration_adds_and_removes_the_settings_columns() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "head")
+    query = text(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'user_settings' AND column_name LIKE 'daily_note_%'"
+    )
+    with engine.begin() as connection:
+        assert set(connection.execute(query).scalars()) == {
+            "daily_note_folder_id",
+            "daily_note_template_id",
+        }
+
+    command.downgrade(config, "0019_trash_deleted_at")
+    with engine.begin() as connection:
+        assert list(connection.execute(query).scalars()) == []
+    command.upgrade(config, "head")

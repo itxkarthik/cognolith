@@ -45,6 +45,8 @@ class ChatSession(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     description: str | None = Field(default=None)
     is_archived: bool = Field(default=False)
     is_pinned: bool = Field(default=False)
+    # This chat's model; None uses the user's default
+    llm_model: str | None = Field(default=None, max_length=100)
     last_message_at: datetime = Field(
         sa_type=UTCDateTime, default_factory=lambda: datetime.now(UTC)
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3, ExternalLink, FileText, Languages, Sparkles, Trash2 } from "lucide-react";
+import { Clock3, ExternalLink, FileText, Languages, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 
 import { cn } from "@/lib/utils/cn";
@@ -12,6 +12,7 @@ interface DocumentViewerProps {
   document: DocumentResponse;
   onDelete?: (id: number) => Promise<void> | void;
   onGenerateSummary?: (id: number) => Promise<void> | void;
+  onReprocess?: (id: number) => Promise<void> | void;
   isDeleting?: boolean;
   isGeneratingSummary?: boolean;
 }
@@ -20,14 +21,12 @@ export function DocumentViewer({
   document,
   onDelete,
   onGenerateSummary,
+  onReprocess,
   isDeleting = false,
   isGeneratingSummary = false,
 }: DocumentViewerProps) {
   const handleDeleteClick = async () => {
     if (!onDelete || isDeleting) return;
-
-    const confirmed = window.confirm(`Delete document \"${document.title}\"? This action cannot be undone.`);
-    if (!confirmed) return;
 
     await onDelete(document.id);
   };
@@ -54,6 +53,16 @@ export function DocumentViewer({
               <ExternalLink className="h-4 w-4" />
               Open Full Text
             </Link>
+            <button
+              type="button"
+              onClick={() => void onReprocess?.(document.id)}
+              disabled={!onReprocess || document.status === "processing"}
+              title="Extract and index the file again, with the current settings and model"
+              className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reprocess
+            </button>
             <button type="button" onClick={() => void handleDeleteClick()} disabled={!onDelete || isDeleting} className="inline-flex items-center gap-2 rounded-sm border border-[#ff3b30] px-3 py-2 text-sm text-[#a50011] hover:bg-[#ff3b30]/10 disabled:cursor-not-allowed disabled:opacity-50">
               <Trash2 className="h-4 w-4" />
               {isDeleting ? "Deleting..." : "Delete"}
@@ -79,6 +88,11 @@ export function DocumentViewer({
           <div className="border border-border bg-muted p-3">
             <p className="text-xs text-muted-foreground">File Name</p>
             <p className="mt-1 line-clamp-1 text-sm text-foreground">{document.file_name}</p>
+            {document.source_url ? (
+              <a href={document.source_url} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 line-clamp-1 text-xs text-muted-foreground underline">
+                {document.source_url}
+              </a>
+            ) : null}
           </div>
           <div className="border border-border bg-muted p-3">
             <p className="text-xs text-muted-foreground">Size</p>

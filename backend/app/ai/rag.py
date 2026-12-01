@@ -246,6 +246,7 @@ def run_rag_pipeline(
     user_id: int,
     query: str,
     conversation_history: Sequence[dict[str, Any]] | None = None,
+    model: str | None = None,
 ) -> RAGResult:
     """
     Non-streaming RAG: the same retrieval and prompts as the streaming path
@@ -264,7 +265,9 @@ def run_rag_pipeline(
         conversation_history=conversation_history,
     )
     llm = LLMService(session=session, user_id=user_id)
-    answer = run_coroutine_sync(llm.generate_response(messages=prepared.messages)).strip()
+    answer = run_coroutine_sync(
+        llm.generate_response(messages=prepared.messages, model=model)
+    ).strip()
     generated_tokens = llm.usage.generated_tokens
     if not prepared.grounded:
         return RAGResult(answer=answer, sources=_empty_sources(), generated_tokens=generated_tokens)

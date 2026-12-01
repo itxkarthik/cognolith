@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/hooks/useAuth";
 import { AIModelSettings } from "@/components/features/settings/AIModelSettings";
 import { EmailChangeForm } from "@/components/features/settings/EmailChangeForm";
 import { GoogleDriveBackupSettings } from "@/components/features/settings/GoogleDriveBackupSettings";
+import { SecuritySettings } from "@/components/features/settings/SecuritySettings";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
 
 export default function SettingsPage() {
@@ -98,6 +99,8 @@ export default function SettingsPage() {
       </div>
 
       <AIModelSettings />
+
+      <SecuritySettings />
 
       <GoogleDriveBackupSettings />
 

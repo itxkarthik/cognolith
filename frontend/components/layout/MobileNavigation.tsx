@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Settings,
+  Trash2,
 } from "lucide-react";
 
 import {
@@ -37,6 +38,7 @@ const moreItems = [
   { href: "/dashboard/knowledge-graph", label: "Knowledge graph", icon: Database },
   { href: "/dashboard/documents", label: "Documents", icon: FileText },
   { href: "/dashboard/search", label: "Search", icon: Search },
+  { href: "/dashboard/trash", label: "Trash", icon: Trash2 },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
   { href: "/dashboard/support", label: "Support", icon: HelpCircle },
 ] as const;

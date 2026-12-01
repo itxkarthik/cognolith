@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { claimOfflineCache, clearOfflineCache } from "@/lib/utils/offlineCache";
 import type { User } from "@/types";
 
 interface AuthState {
@@ -17,10 +18,12 @@ export const useAuthStore = create<AuthState>((set) => ({
 	isAuthenticated: false,
 	hasHydrated: false,
 	setAuth: ({ user }) => {
+		void claimOfflineCache(user.id);
 		set({ user, isAuthenticated: true });
 	},
 	setUser: (user) => set({ user }),
 	clearAuth: () => {
+		void clearOfflineCache();
 		set({
 			user: null,
 			isAuthenticated: false,

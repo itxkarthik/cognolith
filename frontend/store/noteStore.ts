@@ -16,7 +16,9 @@ import {
 	listFolders as listFoldersRequest,
 	listNotes,
 	listTags as listTagsRequest,
+	restoreNoteVersion as restoreNoteVersionRequest,
 	updateNote as updateNoteRequest,
+	withQueuedEdits,
 	type ListNotesParams,
 } from "@/lib/api/notes";
 import type {
@@ -83,6 +85,8 @@ interface NoteState {
 	resolveNoteConflict: (choice: "mine" | "theirs", draft?: NoteDraftUpdate) => Promise<NoteResponse | null>;
 	// Raise the conflict again for offline edits refused in an earlier session
 	restoreNoteConflict: (id: number) => Promise<void>;
+	// Bring back an earlier version, based on the last revision this tab saw
+	restoreNoteVersion: (id: number, version: number) => Promise<NoteResponse>;
 	deleteNoteById: (id: number) => Promise<void>;
 	fetchFolders: () => Promise<void>;
 	fetchTags: () => Promise<void>;
@@ -188,7 +192,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	fetchNoteById: async (id) => {
 		set({ isLoading: true, error: null });
 		try {
-			const note = await getNoteById(id);
+			const [note] = await withQueuedEdits([await getNoteById(id)]);
 			set({ selectedNote: note, isLoading: false });
 		} catch (error) {
 			set({
@@ -285,6 +289,16 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			set({ noteConflict: conflict });
 			throw error;
 		}
+	},
+
+	restoreNoteVersion: async (id, version) => {
+		const known = get().selectedNote?.id === id ? get().selectedNote : get().notes.find((note) => note.id === id);
+		const restored = await restoreNoteVersionRequest(id, version, known?.revision);
+		set((state) => ({
+			notes: state.notes.map((note) => (note.id === id ? restored : note)),
+			selectedNote: state.selectedNote?.id === id ? restored : state.selectedNote,
+		}));
+		return restored;
 	},
 
 	restoreNoteConflict: async (id) => {

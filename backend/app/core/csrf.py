@@ -4,6 +4,7 @@ CSRF (Cross-Site Request Forgery) protection middleware and utilities.
 This module provides CSRF protection by:
 1. Generating CSRF tokens and sending them to clients
 2. Validating CSRF tokens on state-changing requests (POST, PUT, PATCH, DELETE)
+   that authenticate by cookie; bearer-token requests skip it
 3. Excluding safe endpoints (health checks, login, logout)
 4. Using double-submit cookie pattern with token in header validation
 5. Checking Origin / Sec-Fetch-Site on the exempt auth endpoints, which set or
@@ -14,6 +15,7 @@ import logging
 import secrets
 
 from fastapi import Request, status
+from fastapi.security.utils import get_authorization_scheme_param
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -31,9 +33,12 @@ CSRF_EXEMPT_PATHS: set[str] = {
     "/redoc",
     "/openapi.json",
     "/api/v1/login/access-token",
+    "/api/v1/login/2fa",
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",
+    "/api/v1/users/password-reset/request",
+    "/api/v1/users/password-reset/confirm",
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
 }
@@ -42,15 +47,28 @@ CSRF_EXEMPT_PATHS: set[str] = {
 # before signing in, so these are protected by an Origin check instead.
 ORIGIN_CHECKED_PATHS: set[str] = {
     "/api/v1/login/access-token",
+    "/api/v1/login/2fa",
     "/api/v1/users/signup",
     "/api/v1/users/verify-email",
     "/api/v1/users/resend-verification",
+    "/api/v1/users/password-reset/request",
+    "/api/v1/users/password-reset/confirm",
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
 }
 
 # HTTP methods that require CSRF protection
 CSRF_PROTECTED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _uses_bearer_token(request: Request) -> bool:
+    """
+    Bearer clients send no ambient credentials, and a cross-site page can't set
+    Authorization without passing a CORS preflight. Parsed like OAuth2PasswordBearer
+    so this agrees with get_auth_token, which falls back to the cookie otherwise.
+    """
+    scheme, token = get_authorization_scheme_param(request.headers.get("Authorization"))
+    return scheme.lower() == "bearer" and bool(token)
 
 
 def is_trusted_origin(request: Request) -> bool:
@@ -151,7 +169,7 @@ class CSRFMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if method in CSRF_PROTECTED_METHODS:
+        if method in CSRF_PROTECTED_METHODS and not _uses_bearer_token(request):
             token_from_cookie = request.cookies.get(settings.CSRF_COOKIE_NAME)
             token_from_header = request.headers.get(settings.CSRF_HEADER_NAME)
             if not validate_csrf_token(token_from_cookie, token_from_header):

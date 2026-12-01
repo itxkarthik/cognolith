@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, delete, func, update
+from sqlalchemy import ColumnElement, delete, func, insert, literal, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from sqlmodel import Session, col, or_, select
@@ -20,7 +20,14 @@ from app.models.note import (
     NoteVersions,
 )
 from app.models.user import User
-from app.schemas.note import FolderCreate, FolderUpdate, NoteCreate, NoteUpdate, TagCreate
+from app.schemas.note import (
+    FolderCreate,
+    FolderUpdate,
+    NoteCreate,
+    NoteUpdate,
+    TagCreate,
+    TagUpdate,
+)
 from app.utils.sanitization import strip_all_html
 from app.utils.search import contains_ignoring_case
 from app.utils.text_processing import (
@@ -235,7 +242,12 @@ def get_note_by_id(*, session: Session, current_user: User, note_id: int) -> Not
 
 
 def update_note(
-    *, session: Session, current_user: User, note_id: int, payload: NoteUpdate
+    *,
+    session: Session,
+    current_user: User,
+    note_id: int,
+    payload: NoteUpdate,
+    force_snapshot: bool = False,
 ) -> Notes:
     user_id = _require_persisted_id(current_user.id, "User")
     note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
@@ -244,11 +256,9 @@ def update_note(
         return note
     if update_data.get("folder_id") is not None:
         _lock_folder_tree(session=session, user_id=user_id)
-    # Lock the row until commit: two saves made from one revision can't both pass the
-    # check, and concurrent writes can't lose a revision increment
-    note.revision = session.exec(
-        select(Notes.revision).where(col(Notes.id) == note.id).with_for_update()
-    ).one()
+    # Lock the row until commit and reload it: two saves made from one revision can't
+    # both pass the check, and a waiting save snapshots the text and version it locked
+    _lock_and_reload(session=session, note=note)
     if payload.expected_revision is not None and note.revision != payload.expected_revision:
         raise ConflictError(NOTE_CONFLICT_MESSAGE)
 
@@ -261,7 +271,7 @@ def update_note(
         document_id=update_data.get("linked_document_id"),
     )
 
-    if _should_snapshot(session=session, note=note, update_data=update_data):
+    if _should_snapshot(session=session, note=note, update_data=update_data, force=force_snapshot):
         _create_version_snapshot(session=session, note=note)
         note.version = (note.version or 1) + 1
 
@@ -314,10 +324,76 @@ def update_note(
     return get_note_by_id(session=session, current_user=current_user, note_id=persisted_note_id)
 
 
+def list_note_versions(*, session: Session, current_user: User, note_id: int) -> list[NoteVersions]:
+    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
+    return list(
+        session.exec(
+            select(NoteVersions)
+            .where(col(NoteVersions.note_id) == note.id)
+            .order_by(col(NoteVersions.version).desc(), col(NoteVersions.id).desc())
+        ).all()
+    )
+
+
+def get_note_version(
+    *, session: Session, current_user: User, note_id: int, version: int
+) -> NoteVersions:
+    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
+    found = session.exec(
+        select(NoteVersions)
+        .where(col(NoteVersions.note_id) == note.id, col(NoteVersions.version) == version)
+        .order_by(col(NoteVersions.id).desc())
+        .limit(1)
+    ).first()
+    if not found:
+        raise HTTPException(status_code=404, detail="Version not found")
+    return found
+
+
+def save_note_version(*, session: Session, current_user: User, note_id: int) -> NoteVersions:
+    """Keep the note's current text as a version now, whatever the snapshot interval."""
+    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
+    _lock_and_reload(session=session, note=note)
+    previous = _latest_version(session=session, note_id=_require_persisted_id(note.id, "Note"))
+    if previous is not None and _same_text(previous, note):
+        session.rollback()
+        return previous
+    saved = _create_version_snapshot(session=session, note=note)
+    note.version = (note.version or 1) + 1
+    session.add(note)
+    _prune_version_history(session=session, note=note)
+    session.commit()
+    session.refresh(saved)
+    return saved
+
+
+def restore_note_version(
+    *,
+    session: Session,
+    current_user: User,
+    note_id: int,
+    version: int,
+    expected_revision: int | None,
+) -> Notes:
+    """Bring back a version's text; the text it replaces is kept as a version first."""
+    found = get_note_version(
+        session=session, current_user=current_user, note_id=note_id, version=version
+    )
+    return update_note(
+        session=session,
+        current_user=current_user,
+        note_id=note_id,
+        payload=NoteUpdate(
+            title=found.title, content=found.content, expected_revision=expected_revision
+        ),
+        force_snapshot=True,
+    )
+
+
 def soft_delete_note(*, session: Session, current_user: User, note_id: int) -> None:
     note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
     note.is_deleted = True
-    note.is_archived = True
+    note.deleted_at = datetime.now(UTC)
     session.add(note)
     session.commit()
 
@@ -538,6 +614,95 @@ def create_tag(*, session: Session, current_user: User, payload: TagCreate) -> N
     session.commit()
     session.refresh(tag)
     return tag
+
+
+TAG_NAME_TAKEN = "A tag with that name already exists; merge the two instead."
+
+
+def _locked_tags(*, session: Session, user_id: int, tag_ids: list[int]) -> dict[int, NoteTags]:
+    """The user's tags with these ids, row-locked in id order so two merges can't deadlock."""
+    tags = session.exec(
+        select(NoteTags)
+        .where(col(NoteTags.user_id) == user_id, col(NoteTags.id).in_(tag_ids))
+        .order_by(col(NoteTags.id))
+        .with_for_update()
+    ).all()
+    found = {tag.id: tag for tag in tags}
+    if len(found) != len(set(tag_ids)):
+        raise HTTPException(status_code=404, detail="Tag not found")
+    return found
+
+
+def _touch_notes_tagged(*, session: Session, tag_id: int) -> None:
+    # Their tags change, so an editor holding the old ones gets a conflict, not a 400
+    session.exec(
+        update(Notes)
+        .where(
+            col(Notes.id).in_(
+                select(NoteTagRelations.note_id).where(col(NoteTagRelations.tag_id) == tag_id)
+            )
+        )
+        .values(revision=col(Notes.revision) + 1)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def update_tag(
+    *, session: Session, current_user: User, tag_id: int, payload: TagUpdate
+) -> NoteTags:
+    user_id = _require_persisted_id(current_user.id, "User")
+    tag = _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id])[tag_id]
+    for field_name, value in payload.model_dump(exclude_unset=True).items():
+        if field_name == "name" and value is None:
+            continue
+        setattr(tag, field_name, value)
+    session.add(tag)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ConflictError(TAG_NAME_TAKEN) from exc
+    session.refresh(tag)
+    return tag
+
+
+def delete_tag(*, session: Session, current_user: User, tag_id: int) -> None:
+    """Delete a tag; its notes keep everything else."""
+    user_id = _require_persisted_id(current_user.id, "User")
+    _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id])
+    _touch_notes_tagged(session=session, tag_id=tag_id)
+    # The relation rows go with it (ON DELETE CASCADE)
+    session.exec(delete(NoteTags).where(col(NoteTags.id) == tag_id))
+    session.commit()
+
+
+def merge_tag(
+    *, session: Session, current_user: User, tag_id: int, into_tag_id: int
+) -> NoteTags:
+    """Give the tag's notes `into_tag_id` instead, then delete the tag."""
+    if tag_id == into_tag_id:
+        raise HTTPException(status_code=400, detail="A tag can't be merged into itself")
+    user_id = _require_persisted_id(current_user.id, "User")
+    target = _locked_tags(session=session, user_id=user_id, tag_ids=[tag_id, into_tag_id])[
+        into_tag_id
+    ]
+    _touch_notes_tagged(session=session, tag_id=tag_id)
+    already_tagged = select(NoteTagRelations.note_id).where(
+        col(NoteTagRelations.tag_id) == into_tag_id
+    )
+    session.exec(
+        insert(NoteTagRelations).from_select(
+            ["note_id", "tag_id"],
+            select(col(NoteTagRelations.note_id), literal(into_tag_id)).where(
+                col(NoteTagRelations.tag_id) == tag_id,
+                col(NoteTagRelations.note_id).not_in(already_tagged),
+            ),
+        )
+    )
+    session.exec(delete(NoteTags).where(col(NoteTags.id) == tag_id))
+    session.commit()
+    session.refresh(target)
+    return target
 
 
 def assign_tags_to_note(
@@ -869,16 +1034,30 @@ def _validate_document_access(*, session: Session, user_id: int, document_id: in
         raise HTTPException(status_code=404, detail="Linked document not found")
 
 
-def _create_version_snapshot(*, session: Session, note: Notes) -> None:
-    session.add(
-        NoteVersions(
-            note_id=_require_persisted_id(note.id, "Note"),
-            version=note.version,
-            title=note.title,
-            content=note.content,
-        )
+def _create_version_snapshot(*, session: Session, note: Notes) -> NoteVersions:
+    snapshot = NoteVersions(
+        note_id=_require_persisted_id(note.id, "Note"),
+        version=note.version,
+        title=note.title,
+        content=note.content,
     )
+    session.add(snapshot)
     session.flush()
+    return snapshot
+
+
+def _lock_and_reload(*, session: Session, note: Notes) -> None:
+    # Overwrite what was read before the lock, so callers act on the locked row
+    session.exec(
+        select(Notes)
+        .where(col(Notes.id) == note.id)
+        .with_for_update(of=Notes)
+        .execution_options(populate_existing=True)
+    ).one()
+
+
+def _same_text(version: NoteVersions, note: Notes) -> bool:
+    return version.title == note.title and version.content == note.content
 
 
 def _latest_version(*, session: Session, note_id: int) -> NoteVersions | None:
@@ -890,8 +1069,13 @@ def _latest_version(*, session: Session, note_id: int) -> NoteVersions | None:
     ).first()
 
 
-def _should_snapshot(*, session: Session, note: Notes, update_data: dict[str, object]) -> bool:
-    """Snapshot only real title/content edits, and at most once per interval."""
+def _should_snapshot(
+    *, session: Session, note: Notes, update_data: dict[str, object], force: bool = False
+) -> bool:
+    """
+    Snapshot only real title/content edits, at most once per interval. Forced (a
+    restore), it snapshots unless the newest version already holds the current text.
+    """
     changed = any(
         field_name in update_data and update_data[field_name] != getattr(note, field_name)
         for field_name in _VERSIONED_FIELDS
@@ -901,6 +1085,8 @@ def _should_snapshot(*, session: Session, note: Notes, update_data: dict[str, ob
     previous = _latest_version(session=session, note_id=_require_persisted_id(note.id, "Note"))
     if previous is None:
         return True
+    if force:
+        return not _same_text(previous, note)
     return datetime.now(UTC) - previous.created_at >= NOTE_VERSION_INTERVAL
 
 

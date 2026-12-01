@@ -30,6 +30,21 @@ class DocumentCreate(BaseModel):
         return result
 
 
+class DocumentFromUrl(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    tags: list[str] = Field(default_factory=list, max_length=50)
+    language: str = Field(default="en", max_length=10)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def sanitize_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        validate_no_xss(value)
+        return sanitize_plain_text(value)
+
+
 class DocumentUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     summary: str | None = None
@@ -86,6 +101,7 @@ class DocumentResponse(BaseModel):
     user_id: int
     title: str
     file_name: str
+    source_url: str | None = None
     # file_path intentionally excluded - internal server path, not for client exposure
     file_size: int
     file_type: str

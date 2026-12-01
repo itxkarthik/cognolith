@@ -13,7 +13,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # Install system dependencies (including curl for health checks)
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends libmagic1 curl && \
+    # tesseract and poppler-utils (pdftoppm) read text from images and scanned PDFs
+    apt-get install -y --no-install-recommends libmagic1 curl tesseract-ocr poppler-utils && \
     rm -rf /var/lib/apt/lists/*
 
 # Copy the canonical requirements file first for better caching

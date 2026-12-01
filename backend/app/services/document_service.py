@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
+import io
 import logging
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +17,7 @@ from threading import Event
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import delete, func, update
 from sqlmodel import Session, col, or_, select
+from starlette.datastructures import Headers
 
 from app.ai.chunking import chunking_preferences
 from app.ai.document_summary import generate_document_summary
@@ -21,10 +25,13 @@ from app.ai.embeddings import generate_embeddings
 from app.ai.vectorstore import PgVectorStore
 from app.core.config import settings
 from app.core.database import engine
-from app.core.exceptions import AIServiceUnavailableError
+from app.core.exceptions import AIServiceUnavailableError, AppError, ConflictError
 from app.models.document import Document, DocumentChunks, DocumentEmbeddingStatus
 from app.models.user import User
 from app.schemas.document import DocumentUpdate
+from app.schemas.error import ErrorCode, ErrorDetail
+from app.services import web_clipper
+from app.services.backup_archive import sha256_file
 from app.services.document_processing import (
     ProcessingStoppedError,
     StopRequest,
@@ -32,6 +39,7 @@ from app.services.document_processing import (
 )
 from app.utils.file_processing import extract_text_from_file
 from app.utils.file_validation import validate_upload_file
+from app.utils.sanitization import sanitize_plain_text
 from app.utils.search import contains_ignoring_case
 from app.utils.sync_async import run_coroutine_sync
 from app.utils.text_processing import clean_text, create_content_preview, split_text_into_chunks
@@ -92,7 +100,12 @@ async def upload_and_process_document(
     title: str | None = None,
     tags: list[str] | None = None,
     language: str = "en",
+    allow_duplicate: bool = False,
 ) -> Document:
+    """
+    Save an upload and queue it for processing. The same file already in the library
+    is refused with a 409 naming it, unless `allow_duplicate`.
+    """
     await _validate_and_prepare(file)
     if current_user.id is None:
         raise HTTPException(status_code=400, detail="Invalid user context")
@@ -105,6 +118,7 @@ async def upload_and_process_document(
         title=title,
         tags=tags or [],
         language=language,
+        allow_duplicate=allow_duplicate,
     )
     if document.id is None:
         raise HTTPException(status_code=500, detail="Failed to save document")
@@ -115,17 +129,67 @@ async def upload_and_process_document(
     return document
 
 
+async def create_document_from_url(
+    *,
+    current_user: User,
+    url: str,
+    title: str | None = None,
+    tags: list[str] | None = None,
+    language: str = "en",
+) -> Document:
+    """Fetch a web page and save its readable text as a Markdown document."""
+    if current_user.id is None:
+        raise HTTPException(status_code=400, detail="Invalid user context")
+    page = await web_clipper.clip(url)
+    # Tags stripped; the escaping bleach adds is undone, as the title is shown as text
+    page_title = html.unescape(sanitize_plain_text(page.title)) or "Web page"
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", page_title).strip("-.")[:80] or "page"
+    upload = UploadFile(
+        file=io.BytesIO(page.markdown.encode("utf-8")),
+        filename=f"{stem}.md",
+        headers=Headers({"content-type": "text/markdown"}),
+    )
+    await _validate_and_prepare(upload)
+    document = await asyncio.to_thread(
+        _store_upload,
+        user_id=current_user.id,
+        file=upload,
+        title=title or page_title,
+        tags=tags or [],
+        language=language,
+        source_url=page.url,
+    )
+    if document.id is None:
+        raise HTTPException(status_code=500, detail="Failed to save document")
+    document_processor.schedule(user_id=current_user.id, document_id=document.id)
+    return document
+
+
 def _store_upload(
-    *, user_id: int, file: UploadFile, title: str | None, tags: list[str], language: str
+    *,
+    user_id: int,
+    file: UploadFile,
+    title: str | None,
+    tags: list[str],
+    language: str,
+    source_url: str | None = None,
+    allow_duplicate: bool = True,
 ) -> Document:
     """In a worker thread, with its own session: save the file, then its document row."""
     saved_path = _save_upload(file)
     try:
+        digest = sha256_file(Path(saved_path))
+        if not allow_duplicate:
+            # shortcut: two identical uploads at the same instant can both pass; harmless, as
+            # keeping both is allowed anyway
+            _refuse_duplicate(user_id, digest)
         document = Document(
             user_id=user_id,
             title=title or file.filename or "Untitled",
             file_name=file.filename or Path(saved_path).name,
             file_path=saved_path,
+            source_url=source_url,
+            content_sha256=digest,
             file_size=Path(saved_path).stat().st_size,
             file_type=Path(saved_path).suffix.lower(),
             mime_type=file.content_type or "application/octet-stream",
@@ -142,6 +206,71 @@ def _store_upload(
     except BaseException:
         _remove_uploaded_file(saved_path)
         raise
+
+
+DUPLICATE_DOCUMENT_CODE = "duplicate_document"
+
+
+def _refuse_duplicate(user_id: int, digest: str) -> None:
+    with Session(engine) as session:
+        existing = session.exec(
+            select(Document)
+            .where(
+                col(Document.user_id) == user_id,
+                col(Document.content_sha256) == digest,
+                col(Document.is_deleted).is_not(True),
+            )
+            .order_by(col(Document.id))
+        ).first()
+    if existing is None:
+        return
+    message = f'This file is already in your library as "{existing.title}".'
+    raise AppError(
+        message=message,
+        error_code=ErrorCode.CONFLICT,
+        status_code=409,
+        details=[
+            ErrorDetail(
+                code=DUPLICATE_DOCUMENT_CODE,
+                message=message,
+                field="document_id",
+                value=existing.id,
+            )
+        ],
+    )
+
+
+def reprocess_document(*, session: Session, current_user: User, document_id: int) -> Document:
+    """
+    Queue a document to be extracted, chunked and embedded again, with the current
+    parser, chunk settings and model. The processing poller picks it up.
+    """
+    document = session.exec(
+        select(Document)
+        .where(
+            col(Document.id) == document_id,
+            col(Document.user_id) == current_user.id,
+            col(Document.is_deleted).is_not(True),
+        )
+        .with_for_update()
+        # The locked row, not a copy this session loaded earlier
+        .execution_options(populate_existing=True)
+    ).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.status == "processing":
+        raise ConflictError("This document is already being processed.")
+    path = Path(document.file_path)
+    if not path.is_file():
+        raise ConflictError("This document's file is gone, so it can't be processed again.")
+    document.content_sha256 = document.content_sha256 or sha256_file(path)
+    document.status = "processing"
+    document.processing_attempts = 0  # a fresh start, not a retry of a crashed run
+    document.processing_error = None
+    session.add(document)
+    session.commit()
+    session.refresh(document)
+    return document
 
 
 def _check_stop(stop: Event | None) -> None:
@@ -486,12 +615,8 @@ def soft_delete_document(*, session: Session, current_user: User, document_id: i
     document = get_document_by_id(
         session=session, current_user=current_user, document_id=document_id
     )
+    # The file stays until the trash is purged, so the document can be restored
     document.is_deleted = True
-    document.status = "deleted"
-
-    file_path = Path(document.file_path)
-    if file_path.exists() and file_path.is_file():
-        file_path.unlink(missing_ok=True)
-
+    document.deleted_at = datetime.now(UTC)
     session.add(document)
     session.commit()

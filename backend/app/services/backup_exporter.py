@@ -281,6 +281,15 @@ class BackupExporter:
         preferences = self.session.get(UserSettings, user_id)
         if preferences is None:
             return
+        daily_folder = self._optional_owned(
+            NoteFolders, preferences.daily_note_folder_id, user_id, "daily note folder"
+        )
+        # A folder only flagged deleted (older data) isn't exported, so it can't be pointed to
+        if daily_folder is not None and daily_folder.is_deleted and daily_folder is not default_folder:
+            daily_folder = None
+        daily_template = self._optional_owned(
+            NoteTemplates, preferences.daily_note_template_id, user_id, "daily note template"
+        )
         yield {
             "llm_provider": preferences.llm_provider.value,
             "llm_model": preferences.llm_model,
@@ -295,6 +304,8 @@ class BackupExporter:
             "language": preferences.language,
             "notes_view_mode": preferences.notes_view_mode.value,
             "default_note_folder_id": str(default_folder.portable_id) if default_folder else None,
+            "daily_note_folder_id": str(daily_folder.portable_id) if daily_folder else None,
+            "daily_note_template_id": str(daily_template.portable_id) if daily_template else None,
             "email_notifications": preferences.email_notifications,
             "processing_notifications": preferences.processing_notifications,
             "rag_diagnostics_enabled": preferences.rag_diagnostics_enabled,
@@ -486,6 +497,7 @@ def _document_record(document: Document) -> Mapping[str, Any]:
         "file_size": document.file_size,
         "file_type": document.file_type,
         "mime_type": document.mime_type,
+        "source_url": document.source_url,
         "tags": document.tags,
         "language": document.language,
         "is_deleted": document.is_deleted,
@@ -501,6 +513,7 @@ def _session_record(session: ChatSession) -> Mapping[str, Any]:
         "description": session.description,
         "is_archived": session.is_archived,
         "is_pinned": session.is_pinned,
+        "llm_model": session.llm_model,
         "last_message_at": _record_time(session.last_message_at),
     }
 

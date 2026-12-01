@@ -12,7 +12,7 @@ import tempfile
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import UUID, uuid4
@@ -171,6 +171,7 @@ _RECORD_FIELDS = {
         "file_size",
         "file_type",
         "mime_type",
+        "source_url",
         "tags",
         "language",
         "is_deleted",
@@ -183,6 +184,7 @@ _RECORD_FIELDS = {
         "description",
         "is_archived",
         "is_pinned",
+        "llm_model",
         "last_message_at",
     },
     "chat_messages": {"id", "created_at", "updated_at", "session_id", "role", "content"},
@@ -200,6 +202,8 @@ _RECORD_FIELDS = {
         "language",
         "notes_view_mode",
         "default_note_folder_id",
+        "daily_note_folder_id",
+        "daily_note_template_id",
         "email_notifications",
         "processing_notifications",
         "rag_diagnostics_enabled",
@@ -224,7 +228,7 @@ _UUID_FIELDS = {
     "documents": {"id"},
     "chat_sessions": {"id"},
     "chat_messages": {"id", "session_id"},
-    "user_preferences": {"default_note_folder_id"},
+    "user_preferences": {"default_note_folder_id", "daily_note_folder_id", "daily_note_template_id"},
 }
 _DATETIME_FIELDS = {
     "notes": {"created_at", "updated_at", "last_edited_at"},
@@ -277,6 +281,12 @@ _LIST_STRING_FIELDS = {
     "notes": {"keywords"},
     "documents": {"tags"},
 }
+# Fields added after backups were already being written: older backups lack them
+_OPTIONAL_FIELDS = {
+    "chat_sessions": {"llm_model"},
+    "documents": {"source_url"},
+    "user_preferences": {"daily_note_folder_id", "daily_note_template_id"},
+}
 _NULLABLE_FIELDS = {
     "notes": {
         "folder_id",
@@ -291,8 +301,9 @@ _NULLABLE_FIELDS = {
     "tags": {"color", "description"},
     "links": {"description"},
     "templates": {"description"},
-    "chat_sessions": {"title", "description", "last_message_at"},
-    "user_preferences": {"default_note_folder_id"},
+    "chat_sessions": {"title", "description", "llm_model", "last_message_at"},
+    "documents": {"source_url"},
+    "user_preferences": {"default_note_folder_id", "daily_note_folder_id", "daily_note_template_id"},
 }
 _ENUM_FIELDS = {
     ("links", "link_type"): {"related", "referenced", "parent", "child"},
@@ -327,8 +338,10 @@ _MAX_STRING_LENGTHS = {
     ("documents", "file_name"): 255,
     ("documents", "file_type"): 255,
     ("documents", "mime_type"): 255,
+    ("documents", "source_url"): 2048,
     ("documents", "language"): 10,
     ("chat_sessions", "title"): 255,
+    ("chat_sessions", "llm_model"): 100,
     ("user_preferences", "llm_model"): 100,
     ("user_preferences", "embedding_model"): 100,
     ("user_preferences", "language"): 10,
@@ -824,7 +837,8 @@ class BackupImporter:
         return self._validate_document_entries(records["documents"], entries, record_filenames)
 
     def _validate_record(self, entity: str, record: dict[str, Any]) -> None:
-        if set(record) != _RECORD_FIELDS[entity]:
+        fields, allowed_fields = set(record), _RECORD_FIELDS[entity]
+        if not allowed_fields - _OPTIONAL_FIELDS.get(entity, set()) <= fields <= allowed_fields:
             raise UnsafeBackupArchive("Backup record fields are invalid")
         nullable = _NULLABLE_FIELDS.get(entity, set())
         for field, value in record.items():
@@ -895,10 +909,12 @@ class BackupImporter:
             ("links", "target_note_id"): "notes",
             ("chat_messages", "session_id"): "chat_sessions",
             ("user_preferences", "default_note_folder_id"): "folders",
+            ("user_preferences", "daily_note_folder_id"): "folders",
+            ("user_preferences", "daily_note_template_id"): "templates",
         }
         for (entity, field), target_entity in relation_targets.items():
             for record in records[entity]:
-                raw_identifier = record[field]
+                raw_identifier = record.get(field)  # optional fields may be absent
                 if raw_identifier is not None and self._uuid(raw_identifier) not in identifiers[target_entity]:
                     raise UnsafeBackupArchive("Backup relationship target is missing")
         self._reject_cycles(records["folders"], "parent_folder_id")
@@ -1328,11 +1344,17 @@ class BackupImporter:
         records = validated.records
         folders = self._insert_folders(user_id, records["folders"])
         tags = self._insert_tags(user_id, records["tags"])
+        # The manifest's checksum of each file is its SHA-256, the same fingerprint uploads
+        # store for spotting duplicates
+        content_hashes = {
+            identifier: validated.checksums[name]
+            for identifier, name in validated.document_entries.items()
+        }
         documents = self._insert_documents(
-            user_id, records["documents"], final_paths
+            user_id, records["documents"], final_paths, content_hashes
         )
         chats = self._insert_chats(user_id, records["chat_sessions"])
-        self._insert_templates(user_id, records["templates"])
+        templates = self._insert_templates(user_id, records["templates"])
         notes = self._insert_notes(
             user_id,
             records["notes"],
@@ -1356,7 +1378,7 @@ class BackupImporter:
             tags=tags,
         )
         self._insert_messages(records["chat_messages"], chats)
-        self._insert_preferences(user_id, records["user_preferences"], folders)
+        self._insert_preferences(user_id, records["user_preferences"], folders, templates)
         self.session.flush()
         return sorted(
             document.id
@@ -1426,6 +1448,7 @@ class BackupImporter:
         user_id: int,
         records: list[dict[str, Any]],
         final_paths: Mapping[UUID, Path],
+        content_hashes: Mapping[UUID, str],
     ) -> dict[UUID, Document]:
         if self.session is None:
             raise RuntimeError("Restore session is unavailable")
@@ -1443,7 +1466,11 @@ class BackupImporter:
                 file_size=record["file_size"],
                 file_type=record["file_type"],
                 mime_type=record["mime_type"],
+                source_url=record.get("source_url"),
+                content_sha256=content_hashes.get(identifier),
                 is_deleted=record["is_deleted"],
+                # The archive has no deletion time: the retention period starts now
+                deleted_at=datetime.now(UTC) if record["is_deleted"] else None,
                 content=None,
                 content_preview=None,
                 summary=None,
@@ -1480,6 +1507,7 @@ class BackupImporter:
                 description=record["description"],
                 is_archived=record["is_archived"],
                 is_pinned=record["is_pinned"],
+                llm_model=record.get("llm_model"),
                 last_message_at=self._datetime(record["last_message_at"]),
             )
             self.session.add(model)
@@ -1489,27 +1517,29 @@ class BackupImporter:
 
     def _insert_templates(
         self, user_id: int, records: list[dict[str, Any]]
-    ) -> None:
+    ) -> dict[UUID, NoteTemplates]:
         if self.session is None:
             raise RuntimeError("Restore session is unavailable")
+        models: dict[UUID, NoteTemplates] = {}
         for record in records:
-            self.session.add(
-                NoteTemplates(
-                    portable_id=self._uuid(record["id"]),
-                    user_id=user_id,
-                    created_at=self._datetime(record["created_at"]),
-                    updated_at=self._datetime(record["updated_at"]),
-                    name=record["name"],
-                    description=record["description"],
-                    category=NoteCategory(record["category"]),
-                    content=record["content"],
-                    content_type=record["content_type"],
-                    is_public=record["is_public"],
-                    is_system=record["is_system"],
-                    usage_count=0,
-                )
+            model = NoteTemplates(
+                portable_id=self._uuid(record["id"]),
+                user_id=user_id,
+                created_at=self._datetime(record["created_at"]),
+                updated_at=self._datetime(record["updated_at"]),
+                name=record["name"],
+                description=record["description"],
+                category=NoteCategory(record["category"]),
+                content=record["content"],
+                content_type=record["content_type"],
+                is_public=record["is_public"],
+                is_system=record["is_system"],
+                usage_count=0,
             )
+            self.session.add(model)
+            models[model.portable_id] = model
         self.session.flush()
+        return models
 
     def _insert_notes(
         self,
@@ -1553,6 +1583,7 @@ class BackupImporter:
                 is_public=record["is_public"],
                 is_locked=False,
                 is_deleted=record["is_deleted"],
+                deleted_at=datetime.now(UTC) if record["is_deleted"] else None,
                 locked_by=None,
                 locked_at=None,
                 word_count=None,
@@ -1638,6 +1669,7 @@ class BackupImporter:
         user_id: int,
         records: list[dict[str, Any]],
         folders: Mapping[UUID, NoteFolders],
+        templates: Mapping[UUID, NoteTemplates],
     ) -> None:
         if self.session is None or not records:
             return
@@ -1659,6 +1691,10 @@ class BackupImporter:
                 notes_view_mode=NotesViewMode(record["notes_view_mode"]),
                 default_note_folder_id=self._mapped_id(
                     folders, record["default_note_folder_id"]
+                ),
+                daily_note_folder_id=self._mapped_id(folders, record.get("daily_note_folder_id")),
+                daily_note_template_id=self._mapped_id(
+                    templates, record.get("daily_note_template_id")
                 ),
                 email_notifications=record["email_notifications"],
                 processing_notifications=record["processing_notifications"],

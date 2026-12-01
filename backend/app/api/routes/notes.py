@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile
 
 from app.api.deps import CurrentUser, SessionDep
 from app.models.note import Notes
@@ -8,16 +9,30 @@ from app.models.user import Message
 from app.schemas.error import StandardErrorResponse
 from app.schemas.graph import GraphAllResponse, GraphNodeResponse, GraphResponse, NoteLinkResponse
 from app.schemas.note import (
+    DailyNoteRequest,
+    DailyNoteSettings,
     FolderCreate,
     FolderResponse,
     FolderUpdate,
+    MarkdownImportResult,
+    MarkdownImportSkip,
     NoteCreate,
+    NoteFromTemplate,
     NoteList,
     NoteResponse,
     NoteUpdate,
+    NoteVersionResponse,
+    NoteVersionRestore,
+    NoteVersionSummary,
     TagCreate,
+    TagMerge,
     TagResponse,
+    TagUpdate,
+    TemplateCreate,
+    TemplateResponse,
+    TemplateUpdate,
 )
+from app.services import markdown_vault, template_service
 from app.services.note_service import (
     create_folder,
     create_note,
@@ -25,16 +40,23 @@ from app.services.note_service import (
     create_tag,
     delete_folder,
     delete_note_link,
+    delete_tag,
     get_full_user_graph,
     get_note_by_id,
     get_note_graph,
+    get_note_version,
     list_folders,
+    list_note_versions,
     list_notes,
     list_tags,
+    merge_tag,
     rebuild_wiki_links,
+    restore_note_version,
+    save_note_version,
     soft_delete_note,
     update_folder,
     update_note,
+    update_tag,
 )
 
 router = APIRouter(prefix="/notes", tags=["notes"])
@@ -155,6 +177,163 @@ def read_tags(*, session: SessionDep, current_user: CurrentUser) -> Any:
     return list_tags(session=session, current_user=current_user)
 
 
+_TEMPLATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Template not found"},
+}
+
+
+@router.get(path="/templates", response_model=list[TemplateResponse], responses=_TEMPLATE_RESPONSES)
+def read_templates(*, session: SessionDep, current_user: CurrentUser) -> Any:
+    return template_service.list_templates(session=session, current_user=current_user)
+
+
+@router.post(path="/templates", response_model=TemplateResponse, responses=_TEMPLATE_RESPONSES)
+def create_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, body: TemplateCreate
+) -> Any:
+    """Save a template; `{{date}}` and `{{title}}` in its content are filled in on use."""
+    return template_service.create_template(
+        session=session, current_user=current_user, payload=body
+    )
+
+
+@router.patch(
+    path="/templates/{template_id}", response_model=TemplateResponse, responses=_TEMPLATE_RESPONSES
+)
+def update_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int, body: TemplateUpdate
+) -> Any:
+    return template_service.update_template(
+        session=session, current_user=current_user, template_id=template_id, payload=body
+    )
+
+
+@router.delete(path="/templates/{template_id}", response_model=Message, responses=_TEMPLATE_RESPONSES)
+def delete_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int
+) -> Any:
+    template_service.delete_template(
+        session=session, current_user=current_user, template_id=template_id
+    )
+    return Message(message="Template deleted")
+
+
+@router.post(
+    path="/templates/{template_id}/notes",
+    response_model=NoteResponse,
+    responses=_TEMPLATE_RESPONSES,
+)
+def create_note_from_template_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, template_id: int, body: NoteFromTemplate
+) -> Any:
+    """Create a note from a template, titled `title` or the template's name."""
+    note = template_service.create_note_from_template(
+        session=session, current_user=current_user, template_id=template_id, payload=body
+    )
+    return _to_note_response(note)
+
+
+@router.post(path="/daily", response_model=NoteResponse, responses=_TEMPLATE_RESPONSES)
+def open_daily_note_endpoint(
+    *, response: Response, session: SessionDep, current_user: CurrentUser, body: DailyNoteRequest
+) -> Any:
+    """Open the daily note for `date`, creating it (201) from the daily template if needed."""
+    note, created = template_service.open_daily_note(
+        session=session, current_user=current_user, day=body.date
+    )
+    if created:
+        response.status_code = 201
+    return _to_note_response(note)
+
+
+@router.get(path="/daily/settings", response_model=DailyNoteSettings, responses=_TEMPLATE_RESPONSES)
+def read_daily_settings(*, session: SessionDep, current_user: CurrentUser) -> Any:
+    return template_service.get_daily_settings(session=session, current_user=current_user)
+
+
+@router.patch(
+    path="/daily/settings",
+    response_model=DailyNoteSettings,
+    responses={
+        **_TEMPLATE_RESPONSES,
+        404: {"model": StandardErrorResponse, "description": "Folder or template not found"},
+    },
+)
+def update_daily_settings(
+    *, session: SessionDep, current_user: CurrentUser, body: DailyNoteSettings
+) -> Any:
+    """Choose the daily-notes folder (none: a "Daily" folder) and template (none: a heading)."""
+    return template_service.update_daily_settings(
+        session=session, current_user=current_user, payload=body
+    )
+
+
+@router.get(
+    path="/export",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/zip": {}}, "description": "A zip of Markdown files"},
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Note or folder not found"},
+    },
+)
+def export_notes_markdown(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    folder_id: int | None = None,
+    note_id: int | None = None,
+) -> Response:
+    """Download one note, a folder (with its subfolders) or every note as Markdown."""
+    data = markdown_vault.export_markdown(
+        session=session, current_user=current_user, folder_id=folder_id, note_id=note_id
+    )
+    filename = markdown_vault.export_filename(datetime.now(UTC))
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    path="/import",
+    response_model=MarkdownImportResult,
+    responses={
+        400: {"model": StandardErrorResponse, "description": "Not a usable archive"},
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Folder not found"},
+    },
+)
+def import_notes_markdown(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+    folder_id: int | None = Form(default=None),
+) -> Any:
+    """
+    Import a .zip of Markdown files (an Obsidian vault, say) or one .md file. Folders
+    in the zip become folders, front-matter `title` and `tags` are used, and
+    [[wiki links]] become note links.
+    """
+    report = markdown_vault.import_markdown(
+        session=session,
+        current_user=current_user,
+        data=file.file.read(),  # the request body limit already bounds the size
+        filename=file.filename or "",
+        folder_id=folder_id,
+    )
+    return MarkdownImportResult(
+        notes_created=report.notes_created,
+        folders_created=report.folders_created,
+        tags_created=report.tags_created,
+        skipped_count=report.skipped_count,
+        skipped=[MarkdownImportSkip(path=path, reason=reason) for path, reason in report.skipped],
+    )
+
+
 @router.get(
     path="/{note_id}",
     response_model=NoteResponse,
@@ -185,6 +364,75 @@ def update_note_endpoint(
     *, session: SessionDep, current_user: CurrentUser, note_id: int, body: NoteUpdate
 ) -> Any:
     note = update_note(session=session, current_user=current_user, note_id=note_id, payload=body)
+    return _to_note_response(note)
+
+
+_VERSION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Note or version not found"},
+    500: {"model": StandardErrorResponse, "description": "Internal server error"},
+}
+
+
+@router.get(
+    path="/{note_id}/versions",
+    response_model=list[NoteVersionSummary],
+    responses=_VERSION_RESPONSES,
+)
+def read_note_versions(*, session: SessionDep, current_user: CurrentUser, note_id: int) -> Any:
+    """Earlier versions of the note, newest first."""
+    return list_note_versions(session=session, current_user=current_user, note_id=note_id)
+
+
+@router.post(
+    path="/{note_id}/versions",
+    response_model=NoteVersionSummary,
+    status_code=201,
+    responses=_VERSION_RESPONSES,
+)
+def save_note_version_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, note_id: int
+) -> Any:
+    """Keep the current text as a version; returns the newest one if it already matches."""
+    return save_note_version(session=session, current_user=current_user, note_id=note_id)
+
+
+@router.get(
+    path="/{note_id}/versions/{version}",
+    response_model=NoteVersionResponse,
+    responses=_VERSION_RESPONSES,
+)
+def read_note_version(
+    *, session: SessionDep, current_user: CurrentUser, note_id: int, version: int
+) -> Any:
+    return get_note_version(
+        session=session, current_user=current_user, note_id=note_id, version=version
+    )
+
+
+@router.post(
+    path="/{note_id}/versions/{version}/restore",
+    response_model=NoteResponse,
+    responses={
+        **_VERSION_RESPONSES,
+        409: {"model": StandardErrorResponse, "description": "The note changed since"},
+    },
+)
+def restore_note_version_endpoint(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    note_id: int,
+    version: int,
+    body: NoteVersionRestore,
+) -> Any:
+    note = restore_note_version(
+        session=session,
+        current_user=current_user,
+        note_id=note_id,
+        version=version,
+        expected_revision=body.expected_revision,
+    )
     return _to_note_response(note)
 
 
@@ -267,6 +515,45 @@ def delete_folder_endpoint(
 )
 def create_tag_endpoint(*, session: SessionDep, current_user: CurrentUser, body: TagCreate) -> Any:
     return create_tag(session=session, current_user=current_user, payload=body)
+
+
+_TAG_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": StandardErrorResponse, "description": "Authentication required"},
+    404: {"model": StandardErrorResponse, "description": "Tag not found"},
+    500: {"model": StandardErrorResponse, "description": "Internal server error"},
+}
+
+
+@router.patch(
+    path="/tags/{tag_id}",
+    response_model=TagResponse,
+    responses={
+        **_TAG_RESPONSES,
+        409: {"model": StandardErrorResponse, "description": "Another tag has that name"},
+    },
+)
+def update_tag_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, tag_id: int, body: TagUpdate
+) -> Any:
+    """Rename, recolour or describe a tag."""
+    return update_tag(session=session, current_user=current_user, tag_id=tag_id, payload=body)
+
+
+@router.delete(path="/tags/{tag_id}", response_model=Message, responses=_TAG_RESPONSES)
+def delete_tag_endpoint(*, session: SessionDep, current_user: CurrentUser, tag_id: int) -> Any:
+    """Delete a tag; it is removed from its notes, which are otherwise unchanged."""
+    delete_tag(session=session, current_user=current_user, tag_id=tag_id)
+    return Message(message="Tag deleted")
+
+
+@router.post(path="/tags/{tag_id}/merge", response_model=TagResponse, responses=_TAG_RESPONSES)
+def merge_tag_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, tag_id: int, body: TagMerge
+) -> Any:
+    """Move the tag's notes to `into_tag_id` and delete the tag; returns the remaining tag."""
+    return merge_tag(
+        session=session, current_user=current_user, tag_id=tag_id, into_tag_id=body.into_tag_id
+    )
 
 
 # ==================== Knowledge Graph Endpoints ====================

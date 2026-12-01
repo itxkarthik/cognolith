@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class EmailDeliveryError(RuntimeError):
@@ -67,6 +70,21 @@ def build_email_change_code_email(
     return message
 
 
+def build_password_reset_email(
+    *, recipient: str, code: str, recipient_name: str | None = None
+) -> EmailMessage:
+    greeting = f"Hello {recipient_name}," if recipient_name else "Hello,"
+    message = _new_message(recipient=recipient, subject=f"Reset your {settings.PROJECT_NAME} password")
+    message.set_content(
+        f"{greeting}\n\n"
+        f"Enter this code in {settings.PROJECT_NAME} to choose a new password: {code}\n\n"
+        "This code expires in 10 minutes. Resetting signs you out on every device.\n"
+        "If you did not ask to reset your password, you can ignore this email; "
+        "your password is unchanged.\n"
+    )
+    return message
+
+
 def build_security_notice_email(
     *, recipient: str, subject: str, body: str, recipient_name: str | None = None
 ) -> EmailMessage:
@@ -93,6 +111,12 @@ def send_email_change_code(
     )
 
 
+def send_password_reset_code(
+    *, recipient: str, code: str, recipient_name: str | None = None
+) -> None:
+    _deliver(build_password_reset_email(recipient=recipient, code=code, recipient_name=recipient_name))
+
+
 def send_security_notice(
     *, recipient: str, subject: str, body: str, recipient_name: str | None = None
 ) -> None:
@@ -101,6 +125,18 @@ def send_security_notice(
             recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
         )
     )
+
+
+def send_security_notice_quietly(
+    *, recipient: str, subject: str, body: str, recipient_name: str | None = None
+) -> None:
+    """Security notices are best effort; a delivery failure must not undo the change."""
+    try:
+        send_security_notice(
+            recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
+        )
+    except EmailDeliveryError:
+        logger.warning("Security notice could not be delivered")
 
 
 def _deliver(message: EmailMessage) -> None:

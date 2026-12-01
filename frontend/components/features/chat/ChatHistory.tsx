@@ -12,9 +12,10 @@ interface ChatHistoryProps {
   isLoading?: boolean;
   streamingMessageId?: number | null;
   onRetry?: (messageId: number) => Promise<void>;
+  onEdit?: (messageId: number, content: string) => Promise<void>;
 }
 
-export function ChatHistory({ messages, isLoading = false, streamingMessageId = null, onRetry }: ChatHistoryProps) {
+export function ChatHistory({ messages, isLoading = false, streamingMessageId = null, onRetry, onEdit }: ChatHistoryProps) {
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   // Retried replies sit next to their question, not at the end
@@ -52,7 +53,7 @@ export function ChatHistory({ messages, isLoading = false, streamingMessageId = 
         <div ref={threadRef} className="space-y-3">
           {orderedMessages.map((message) => (
             <div key={message.id} data-message-id={message.id}>
-              <ChatMessage message={message} isStreaming={streamingMessageId === message.id} onRetry={onRetry} />
+              <ChatMessage message={message} isStreaming={streamingMessageId === message.id} onRetry={onRetry} onEdit={onEdit} />
             </div>
           ))}
           <div ref={bottomAnchorRef} />

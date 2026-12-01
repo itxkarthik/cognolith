@@ -107,12 +107,19 @@ export interface NoteTag {
 	created_at: string;
 }
 
-export interface NoteTemplateData {
-	id: string;
+export interface NoteTemplate {
+	id: number;
 	name: string;
-	description: string;
+	description: string | null;
 	content: string;
-	tags: string[];
+	usage_count: number;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface DailyNoteSettings {
+	folder_id: number | null;
+	template_id: number | null;
 }
 
 export interface NoteCreate {
@@ -171,6 +178,38 @@ export interface NoteResponse {
 	updated_at: string;
 }
 
+export interface NoteVersionSummary {
+	version: number;
+	title: string;
+	created_at: string;
+}
+
+export interface NoteVersion extends NoteVersionSummary {
+	content: string;
+}
+
+export interface TrashItem {
+	id: number;
+	title: string;
+	deleted_at: string | null;
+	purge_at: string | null;
+	restorable: boolean;
+}
+
+export interface TrashResponse {
+	retention_days: number;
+	notes: TrashItem[];
+	documents: TrashItem[];
+}
+
+export interface MarkdownImportResult {
+	notes_created: number;
+	folders_created: number;
+	tags_created: number;
+	skipped_count: number;
+	skipped: { path: string; reason: string }[];
+}
+
 export interface NoteList {
 	data: NoteResponse[];
 	count: number;
@@ -198,6 +237,8 @@ export interface DocumentResponse {
 	user_id: number;
 	title: string;
 	file_name: string;
+	// The web page a clipped document came from
+	source_url?: string | null;
 	file_path: string;
 	file_size: number;
 	file_type: string;
@@ -306,6 +347,8 @@ export interface ChatResponse {
 	description?: string | null;
 	is_archived: boolean;
 	is_pinned: boolean;
+	// This chat's model; null uses the default from settings
+	llm_model?: string | null;
 	last_message_at: string;
 	created_at: string;
 	updated_at: string;

@@ -12,7 +12,7 @@ Cognolith is a self-hosted knowledge workspace for connected notes, document ing
 - `[[Wiki links]]`, backlinks, and automatic graph relationships
 - Full and local knowledge graph views
 - Nested note folders and tags
-- PDF, DOCX, Markdown, and text document ingestion
+- PDF, DOCX, PPTX, EPUB, HTML, CSV, Markdown and text ingestion, plus text recognition (Tesseract) for images and scanned PDFs
 - Hybrid full-text and semantic search across documents, notes, and chats
 - Conversational chat with grounded answers from documents and notes when relevant
 - Authenticated, user-isolated workspaces

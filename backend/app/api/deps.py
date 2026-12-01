@@ -7,6 +7,7 @@ from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
 from sqlmodel import Session, select
 
+from app import crud  # type: ignore[attr-defined]
 from app.core import security
 from app.core.config import settings
 from app.core.csrf import validate_csrf_token
@@ -93,6 +94,9 @@ def get_current_user(request: Request, session: SessionDep, token: TokenDep) -> 
     if not user:
         raise _unauthorized("Could not validate credentials")
     if token_data.ver != user.token_version:
+        raise _unauthorized("Token has been revoked")
+    # Signed out from the session list (or the session expired): its tokens die with it
+    if token_data.fam and not crud.family_has_active_token(session=session, family_id=token_data.fam):
         raise _unauthorized("Token has been revoked")
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive User")

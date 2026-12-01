@@ -11,6 +11,8 @@ class ErrorCode(StrEnum):
     VALIDATION_ERROR = "validation_error"
     AUTHENTICATION_ERROR = "authentication_error"
     EMAIL_NOT_VERIFIED = "email_not_verified"
+    # The password was right; the sign-in needs a code from the authenticator app
+    TWO_FACTOR_REQUIRED = "two_factor_required"
     AUTHORIZATION_ERROR = "authorization_error"
     NOT_FOUND = "not_found"
     CONFLICT = "conflict"

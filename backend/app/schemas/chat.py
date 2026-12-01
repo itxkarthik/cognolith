@@ -21,6 +21,25 @@ class ChatCreate(BaseModel):
         return sanitize_plain_text(value)
 
 
+class ChatSessionUpdate(BaseModel):
+    """Only the fields sent change; `llm_model: null` returns to the default model."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    is_pinned: bool | None = None
+    is_archived: bool | None = None
+    llm_model: str | None = Field(
+        default=None, min_length=1, max_length=100, pattern=r"^[A-Za-z0-9._:/@-]+$"
+    )
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def sanitize_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        validate_no_xss(value)
+        return sanitize_plain_text(value)
+
+
 class ChatMessageCreate(BaseModel):
     content: str = Field(min_length=1)
     role: Literal["user", "assistant", "system"] = "user"
@@ -106,6 +125,7 @@ class ChatSessionSummary(BaseModel):
     description: str | None = None
     is_archived: bool
     is_pinned: bool
+    llm_model: str | None = None
     last_message_at: datetime
     created_at: datetime
     updated_at: datetime
@@ -122,6 +142,7 @@ class ChatResponse(BaseModel):
     description: str | None = None
     is_archived: bool
     is_pinned: bool
+    llm_model: str | None = None
     last_message_at: datetime
     created_at: datetime
     updated_at: datetime

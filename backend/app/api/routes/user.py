@@ -3,7 +3,7 @@ import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, delete, func, select
 
@@ -41,6 +41,8 @@ from app.schemas.verification import (
     DeleteAccountRequest,
     EmailChangeConfirmRequest,
     EmailChangeRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     ResendVerificationRequest,
     ResendVerificationResponse,
     VerificationChallenge,
@@ -51,10 +53,12 @@ from app.services.document_service import remove_uploaded_files
 from app.services.email_service import (
     EmailDeliveryError,
     send_email_change_code,
-    send_security_notice,
+    send_password_reset_code,
+    send_security_notice_quietly,
     send_verification_email,
 )
 from app.services.email_verification_service import (
+    RESET_CODE_PURPOSE,
     InvalidVerificationCodeError,
     IssuedVerificationCode,
     VerificationCodeExpiredError,
@@ -209,7 +213,9 @@ def _start_fresh_session(
     token for a bearer client, which can't read it from the cookies; the refresh
     token stays cookie-only, as at login.
     """
-    token_pair = auth_service.create_token_pair(session=session, user=user)
+    token_pair = auth_service.create_token_pair(
+        session=session, user=user, client=auth_service.client_info(request)
+    )
     set_auth_cookies(
         response,
         token_pair.access_token,
@@ -493,7 +499,9 @@ def verify_email(
             status_code=status.HTTP_400_BAD_REQUEST,
         ) from exc
 
-    token_pair = auth_service.create_token_pair(session=session, user=user)
+    token_pair = auth_service.create_token_pair(
+        session=session, user=user, client=auth_service.client_info(request)
+    )
     set_auth_cookies(response, token_pair.access_token, token_pair.refresh_token)
     return Token(access_token=token_pair.access_token, token_type=token_pair.token_type)
 
@@ -524,6 +532,103 @@ def resend_verification(
     except EmailDeliveryError:
         logger.warning("Verification email delivery failed for user %s", user.id)
     return ResendVerificationResponse()
+
+
+PASSWORD_RESET_SENT = "If an account exists for that email, a reset code is on its way."
+
+
+def _send_password_reset_code(*, recipient: str, code: str, recipient_name: str | None) -> None:
+    try:
+        send_password_reset_code(recipient=recipient, code=code, recipient_name=recipient_name)
+    except EmailDeliveryError:
+        logger.warning("Password reset email could not be delivered")
+
+
+@router.post(
+    path="/password-reset/request",
+    response_model=Message,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+@limiter.limit("5/minute")  # type: ignore[misc]
+def request_password_reset(
+    request: Request,
+    session: SessionDep,
+    body: PasswordResetRequest,
+    background_tasks: BackgroundTasks,
+) -> Message:
+    """
+    Email a reset code. The answer is the same whether or not the account exists, and
+    the email is sent after responding, so the timing doesn't tell either. Per email,
+    the code's resend cooldown and hourly cap apply.
+    """
+    user = crud.get_user_by_email(session=session, email=str(body.email))
+    if user is not None and user.is_active:
+        try:
+            issued = issue_verification_code(
+                session=session, user=user, address=RESET_CODE_PURPOSE
+            )
+        except VerificationRateLimitError:
+            pass
+        else:
+            background_tasks.add_task(
+                _send_password_reset_code,
+                recipient=user.email,
+                code=issued.code,
+                recipient_name=user.full_name,
+            )
+    return Message(message=PASSWORD_RESET_SENT)
+
+
+@router.post(
+    path="/password-reset/confirm",
+    response_model=Message,
+    responses={
+        400: {"model": StandardErrorResponse, "description": "Invalid reset code"},
+        410: {"model": StandardErrorResponse, "description": "Reset code expired"},
+    },
+)
+@limiter.limit("10/minute")  # type: ignore[misc]
+def confirm_password_reset(
+    request: Request,
+    session: SessionDep,
+    body: PasswordResetConfirm,
+    background_tasks: BackgroundTasks,
+) -> Message:
+    """Set a new password with an emailed code, and sign out every session."""
+    invalid = AppError(
+        message="Invalid or expired reset code.",
+        error_code=ErrorCode.VALIDATION_ERROR,
+        status_code=status.HTTP_400_BAD_REQUEST,
+    )
+    user = crud.get_user_by_email(session=session, email=str(body.email))
+    if user is None or not user.is_active:
+        raise invalid
+    try:
+        check_verification_code(
+            session=session, user=user, code=body.code, address=RESET_CODE_PURPOSE
+        )
+    except VerificationCodeExpiredError as exc:
+        raise AppError(
+            message="Reset code has expired.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            status_code=status.HTTP_410_GONE,
+        ) from exc
+    except InvalidVerificationCodeError as exc:
+        raise invalid from exc
+
+    user.hashed_password = get_password_hash(body.new_password)
+    # The code reached this inbox, which is what signup verification proves too
+    user.is_verified = True
+    auth_service.end_all_sessions(session=session, user=user)
+    session.commit()
+    background_tasks.add_task(
+        send_security_notice_quietly,
+        recipient=user.email,
+        subject=f"Your {settings.PROJECT_NAME} password was reset",
+        body="Your password was just reset, and every device was signed out.",
+        recipient_name=user.full_name,
+    )
+    return Message(message="Password reset. Sign in with your new password.")
 
 
 @router.post(
@@ -612,7 +717,7 @@ def confirm_email_change(
     access_token = _start_fresh_session(
         request=request, response=response, session=session, user=current_user
     )
-    _notify(
+    send_security_notice_quietly(
         recipient=previous_email,
         subject=f"Your {settings.PROJECT_NAME} email address was changed",
         body=f"The email address on your account was changed to {mask_email(new_email)}.",
@@ -710,14 +815,6 @@ def _check_code(*, session: SessionDep, user: User, code: str, address: str) -> 
         ) from exc
 
 
-def _notify(*, recipient: str, subject: str, body: str, recipient_name: str | None) -> None:
-    """Security notices are best effort; a delivery failure must not undo the change."""
-    try:
-        send_security_notice(
-            recipient=recipient, subject=subject, body=body, recipient_name=recipient_name
-        )
-    except EmailDeliveryError:
-        logger.warning("Security notice could not be delivered")
 
 
 @router.get(

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.routes import auth, backups, chat, documents, notes, search, user
+from app.api.routes import auth, backups, chat, documents, notes, search, trash, user
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -10,3 +10,4 @@ api_router.include_router(notes.router)
 api_router.include_router(chat.router)
 api_router.include_router(search.router)
 api_router.include_router(backups.router)
+api_router.include_router(trash.router)

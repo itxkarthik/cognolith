@@ -340,6 +340,40 @@ def test_export_includes_deleted_default_preference_folder(
     assert preferences_record["default_note_folder_id"] == str(default_folder.portable_id)
 
 
+def test_export_keeps_the_daily_note_choices(
+    populated_workspace: tuple[User, Path],
+    exporter: BackupExporter,
+    session: Session,
+    tmp_path: Path,
+) -> None:
+    user, _ = populated_workspace
+    folder = NoteFolders(user_id=user.id, name="Journal")
+    template = NoteTemplates(user_id=user.id, name="Day", content="# Today", category=NoteCategory.personal)
+    session.add_all([folder, template])
+    session.commit()
+    preferences = session.get(UserSettings, user.id)
+    assert preferences is not None
+    preferences.daily_note_folder_id = folder.id
+    preferences.daily_note_template_id = template.id
+    session.add(preferences)
+    session.commit()
+
+    with ZipFile(exporter.export(user, tmp_path / "daily.zip").path) as archive:
+        record = json.loads(archive.read("user_preferences.json"))[0]
+    assert record["daily_note_folder_id"] == str(folder.portable_id)
+    assert record["daily_note_template_id"] == str(template.portable_id)
+
+    # A folder only flagged deleted isn't exported; pointing at it would make the backup unrestorable
+    folder.is_deleted = True
+    session.add(folder)
+    session.commit()
+    with ZipFile(exporter.export(user, tmp_path / "daily-deleted.zip").path) as archive:
+        record = json.loads(archive.read("user_preferences.json"))[0]
+        folders = json.loads(archive.read("folders.json"))
+    assert record["daily_note_folder_id"] is None
+    assert str(folder.portable_id) not in {item["id"] for item in folders}
+
+
 def test_export_rejects_missing_source_and_removes_partial_archive(
     session: Session, exporter: BackupExporter, tmp_path: Path
 ) -> None:

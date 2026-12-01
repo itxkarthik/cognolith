@@ -74,7 +74,10 @@ class NoteFolders(PortableIdMixin, TimestampMixin, SQLModel, table=True):
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},
     )
     notes: list["Notes"] = Relationship(back_populates="folder")
-    user_settings: list["UserSettings"] = Relationship(back_populates="default_folder")
+    user_settings: list["UserSettings"] = Relationship(
+        back_populates="default_folder",
+        sa_relationship_kwargs={"foreign_keys": "[UserSettings.default_note_folder_id]"},
+    )
 
 
 class NoteTagRelations(SQLModel, table=True):
@@ -154,6 +157,8 @@ class Notes(PortableIdMixin, TimestampMixin, SQLModel, table=True):
     is_public: bool = Field(default=False)
     is_locked: bool = Field(default=False)
     is_deleted: bool = Field(default=False)
+    # When it went to the trash; it is purged TRASH_RETENTION_DAYS later
+    deleted_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     locked_by: int | None = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
     locked_at: datetime | None = Field(sa_type=UTCDateTime, default=None)
     word_count: int | None = Field(default=None)
