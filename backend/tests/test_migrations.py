@@ -44,7 +44,11 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0024_sessions_and_two_factor"
+    assert script.get_current_head() == "0025_reset_codes_own_row"
+    assert (
+        script.get_revision("0025_reset_codes_own_row").down_revision
+        == "0024_sessions_and_two_factor"
+    )
     assert (
         script.get_revision("0024_sessions_and_two_factor").down_revision
         == "0023_chat_session_model"

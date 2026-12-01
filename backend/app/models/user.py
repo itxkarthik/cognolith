@@ -190,6 +190,9 @@ class EmailVerificationCode(SQLModel, table=True):
     )
 
     user_id: int = Field(primary_key=True, foreign_key="users.id", ondelete="CASCADE")
+    # "email" (signup and email change) or "reset": a stranger can ask for reset codes, so
+    # those get their own row and send limit, and can't replace a pending email code
+    purpose: str = Field(default="email", primary_key=True, max_length=16)
     code_hash: str = Field(max_length=64, nullable=False)
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     failed_attempts: int = Field(default=0, nullable=False)

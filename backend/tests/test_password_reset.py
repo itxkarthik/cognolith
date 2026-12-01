@@ -49,7 +49,7 @@ def _login(client: TestClient, password: str) -> int:
 def _end_cooldown(session: Session) -> None:
     user = crud.get_user_by_email(session=session, email=EMAIL)
     assert user is not None
-    record = session.get(EmailVerificationCode, user.id)
+    record = session.get(EmailVerificationCode, (user.id, "reset"))
     assert record is not None
     record.resend_available_at = datetime.now(UTC) - timedelta(seconds=1)
     session.add(record)
@@ -102,7 +102,7 @@ def test_a_wrong_or_expired_code_changes_nothing(session: Session, mail: dict[st
     [(_, code)] = mail["codes"]
 
     assert _confirm("000000" if code != "000000" else "111111") == 400
-    record = session.get(EmailVerificationCode, user.id)
+    record = session.get(EmailVerificationCode, (user.id, "reset"))
     assert record is not None
     record.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     session.add(record)
@@ -119,7 +119,7 @@ def test_reset_and_signup_codes_cannot_stand_in_for_each_other(
     [signup_code] = mail["verification"]
     assert _confirm(signup_code) == 400
 
-    _end_cooldown(session)  # one code per account: the reset replaces the signup code
+    # Reset codes have their own row, so this needs no wait after the signup code
     client.post(f"{API}/request", json={"email": EMAIL}).raise_for_status()
     [(_, reset_code)] = mail["codes"]
     verify = client.post("/api/v1/users/verify-email", json={"email": EMAIL, "code": reset_code})
