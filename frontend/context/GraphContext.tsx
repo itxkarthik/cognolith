@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export interface GraphNode {
   id: number;
@@ -32,7 +32,7 @@ export interface GraphData {
 
 export interface GraphFilters {
   linkTypes: Set<string>;
-  searchQuery: string;
+  unlinkedOnly: boolean;
   showArchived: boolean;
 }
 
@@ -72,7 +72,7 @@ export const GraphProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [hoveredNodeId, setHoveredNodeId] = useState<number | null>(null);
   const [filters, setFiltersState] = useState<GraphFilters>({
     linkTypes: new Set(['related', 'referenced', 'parent', 'child']),
-    searchQuery: '',
+    unlinkedOnly: false,
     showArchived: false,
   });
 
@@ -98,40 +98,25 @@ export const GraphProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const resetFilters = useCallback(() => {
     setFiltersState({
       linkTypes: new Set(['related', 'referenced', 'parent', 'child']),
-      searchQuery: '',
+      unlinkedOnly: false,
       showArchived: false,
     });
   }, []);
 
-  // Compute filtered edges based on link type filters
-  const filteredEdges = graphData?.edges.filter((edge) => filters.linkTypes.has(edge.link_type)) ?? [];
+  // Memoised so the canvas only re-lays out when the data or filters change, not on every selection
+  const filteredEdges = useMemo(
+    () => graphData?.edges.filter((edge) => filters.linkTypes.has(edge.link_type)) ?? [],
+    [graphData, filters.linkTypes]
+  );
 
-  // Compute visible nodes based on filters and filtered edges
-  const visibleNodes = graphData?.nodes.filter((node) => {
-    // Filter by archived status
-    if (!filters.showArchived && node.is_archived) {
-      return false;
-    }
-
-    // Filter by search query
-    if (filters.searchQuery) {
-      const query = filters.searchQuery.toLowerCase();
-      if (
-        !node.title.toLowerCase().includes(query) &&
-        !node.content_preview?.toLowerCase().includes(query)
-      ) {
-        // Only show if node is connected to visible edges or is the selected node
-        const isConnected = filteredEdges.some(
-          (edge) => edge.source_note_id === node.id || edge.target_note_id === node.id
-        );
-        if (!isConnected && node.id !== selectedNodeId) {
-          return false;
-        }
-      }
-    }
-
-    return true;
-  }) ?? [];
+  const visibleNodes = useMemo(() => {
+    const linked = new Set(filteredEdges.flatMap((edge) => [edge.source_note_id, edge.target_note_id]));
+    return (
+      graphData?.nodes.filter(
+        (node) => (filters.showArchived || !node.is_archived) && (!filters.unlinkedOnly || !linked.has(node.id))
+      ) ?? []
+    );
+  }, [graphData, filteredEdges, filters.showArchived, filters.unlinkedOnly]);
 
   const value: GraphContextType = {
     graphData,

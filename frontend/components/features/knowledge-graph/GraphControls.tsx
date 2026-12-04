@@ -1,88 +1,79 @@
 "use client";
 
-import React from "react";
-import { Filter, Search, RotateCcw } from "lucide-react";
-
 import { useGraph } from "@/context/GraphContext";
-import { Button, Input } from "@/components/ui";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils/cn";
 
-export const GraphControls: React.FC = () => {
-  const { filters, toggleLinkTypeFilter, setFilters, resetFilters, graphData, filteredEdges, visibleNodes } = useGraph();
-  const linkTypes = ["related", "referenced", "parent", "child"] as const;
+const LINK_TYPES = [
+  { id: "related", label: "Related" },
+  { id: "referenced", label: "Wikilinks" },
+  { id: "parent", label: "Parent" },
+  { id: "child", label: "Child" },
+] as const;
+
+const legend = "px-1.5 pb-1.5 font-mono text-[11px] font-medium tracking-[0.02em] text-mute";
+const row = "flex h-[30px] cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-subtle";
+
+/** Left pane of the graph: which links and notes to show, and how far out from the selected note. */
+export function GraphControls({
+  scope,
+  onScopeChange,
+  canFocus,
+  className,
+}: {
+  scope: "full" | "local";
+  onScopeChange: (scope: "full" | "local") => void;
+  canFocus: boolean;
+  className?: string;
+}) {
+  const { filters, toggleLinkTypeFilter, setFilters, graphData } = useGraph();
+  const count = (type: string) => graphData?.edges.filter((edge) => edge.link_type === type).length ?? 0;
 
   return (
-    <section className="border border-border bg-background">
-      <div className="px-4 py-3">
-        <p className="text-xs text-muted-foreground">Graph controls</p>
-        <h2 className="text-sm font-semibold text-foreground">Search and narrow the graph</h2>
+    <section aria-label="Graph filters" className={cn("min-h-0 flex-col gap-[18px] overflow-y-auto border-r border-border pb-4", className)}>
+      <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
+        <h2 className="text-[13.5px] font-semibold">Filters</h2>
       </div>
 
-      <div className="space-y-4 border-t border-border px-4 py-4">
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Search className="h-3.5 w-3.5" />
-            Search notes
+      <fieldset className="flex flex-col gap-0.5 px-2.5">
+        <legend className={legend}>SHOW</legend>
+        {LINK_TYPES.map((type) => (
+          <label key={type.id} className={row}>
+            <input type="checkbox" className="accent-[var(--sage)]" checked={filters.linkTypes.has(type.id)} onChange={() => toggleLinkTypeFilter(type.id)} />
+            <span className="flex-1">{type.label}</span>
+            <span className="font-mono text-[11px] text-mute">{count(type.id)}</span>
           </label>
-          <Input
-            type="text"
-            placeholder="Search by title or content"
-            value={filters.searchQuery}
-            onChange={(e) => setFilters({ searchQuery: e.target.value })}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Filter className="h-3.5 w-3.5" />
-            Link types
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {linkTypes.map((type) => {
-              const active = filters.linkTypes.has(type);
-
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleLinkTypeFilter(type)}
-                  className={cn(
-                    "border px-3 py-1 text-xs transition-all duration-200 active:translate-y-px",
-                    active
-                      ? "border-border bg-accent text-foreground"
-                      : "border-border bg-muted text-muted-foreground hover:bg-accent"
-                  )}
-                >
-                  {type}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            checked={filters.showArchived}
-            onChange={(e) => setFilters({ showArchived: e.target.checked })}
-            className="h-4 w-4 rounded-sm border-border text-foreground focus:ring-ring/10"
-          />
-          <span className="text-xs text-muted-foreground">Include archived notes</span>
+        ))}
+        <label className={row}>
+          <input type="checkbox" className="accent-[var(--sage)]" checked={filters.unlinkedOnly} onChange={(event) => setFilters({ unlinkedOnly: event.target.checked })} />
+          <span className="flex-1">Unlinked notes only</span>
         </label>
+        <label className={row}>
+          <input type="checkbox" className="accent-[var(--sage)]" checked={filters.showArchived} onChange={(event) => setFilters({ showArchived: event.target.checked })} />
+          <span className="flex-1">Archived notes</span>
+        </label>
+      </fieldset>
 
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-          <span>
-            {visibleNodes.length}/{graphData?.nodes.length ?? 0} nodes visible
-          </span>
-          <span>{filteredEdges.length} links</span>
+      <fieldset className="flex flex-col gap-1.5 px-4">
+        <legend className={cn(legend, "px-0")}>SCOPE</legend>
+        <div role="radiogroup" aria-label="Scope" className="grid grid-cols-2 rounded-md border border-border p-0.5">
+          {(["full", "local"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={scope === value}
+              disabled={value === "local" && !canFocus}
+              onClick={() => onScopeChange(value)}
+              className={cn("h-7 rounded-[5px] text-mute disabled:opacity-50", scope === value && "bg-subtle font-medium text-foreground")}
+            >
+              {value === "full" ? "Everything" : "Selected + links"}
+            </button>
+          ))}
         </div>
+      </fieldset>
 
-        <Button variant="outline" className="w-full justify-center" onClick={resetFilters}>
-          <RotateCcw className="h-4 w-4" />
-          Reset filters
-        </Button>
-      </div>
+      <div className="flex-1" />
+      <p className="px-4 font-mono text-[11.5px] leading-[17px] text-mute">Links come from [[wikilinks]] in your notes and the links you add here.</p>
     </section>
   );
-};
+}
