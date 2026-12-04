@@ -4,6 +4,7 @@ import { RotateCcw, Save } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui";
+import { Button } from "@/components/ui/button";
 import { getNoteVersion, listNoteVersions } from "@/lib/api/notes";
 import { cn } from "@/lib/utils/cn";
 import { diffLines } from "@/lib/utils/lineDiff";
@@ -99,17 +100,12 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
           <SheetDescription>
             Pick a version to compare it with the note as it is now. Restoring keeps the current text as a version too.
           </SheetDescription>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void run(onSaveVersion, "Could not save a version.")}
-            className="mt-2 inline-flex w-fit items-center gap-2 rounded-sm border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save version
-          </button>
+          <Button variant="outline" size="sm" className="mt-2 w-fit" disabled={isBusy} onClick={() => void run(onSaveVersion, "Could not save a version.")}>
+            <Save aria-hidden="true" />
+            Save version now
+          </Button>
           {error ? (
-            <p role="alert" className="text-xs text-danger">
+            <p role="alert" className="text-danger">
               {error}
             </p>
           ) : null}
@@ -118,7 +114,7 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label="Versions" className="max-h-48 shrink-0 overflow-y-auto border-b border-border sm:max-h-none sm:w-56 sm:border-r sm:border-b-0">
             {versions.length === 0 ? (
-              <p className="p-4 text-xs text-muted-foreground">No earlier versions yet. Edits are kept every few minutes.</p>
+              <p className="p-4 text-mute">No earlier versions yet. Edits are kept every few minutes.</p>
             ) : (
               versions.map((item) => (
                 <button
@@ -127,13 +123,13 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
                   aria-pressed={selected?.version === item.version}
                   onClick={() => void select(item.version)}
                   className={cn(
-                    "block w-full border-b border-border px-4 py-2 text-left text-xs hover:bg-muted",
-                    selected?.version === item.version && "bg-accent"
+                    "flex w-full flex-col gap-0.5 border-b border-border px-4 py-2.5 text-left hover:bg-subtle",
+                    selected?.version === item.version && "bg-subtle"
                   )}
                 >
-                  <span className="block font-medium text-foreground">Version {item.version}</span>
-                  <span className="block text-muted-foreground">{formatDateTime(item.created_at)}</span>
-                  <span className="block truncate text-muted-foreground">{item.title}</span>
+                  <span className="font-medium">Version {item.version}</span>
+                  <span className="font-mono text-[11.5px] text-mute">{formatDateTime(item.created_at)}</span>
+                  <span className="truncate text-mute">{item.title}</span>
                 </button>
               ))
             )}
@@ -142,28 +138,23 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
           <section className="flex min-h-0 flex-1 flex-col">
             {selected ? (
               <>
-                <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 font-mono text-[11.5px] text-mute">
                   <span className="flex-1">
                     {changedLines === 0 && selected.title === title
                       ? "Same as the current note."
                       : `Changes from version ${selected.version} to now: ${changedLines} ${changedLines === 1 ? "line" : "lines"}`}
                   </span>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void run(() => onRestore(selected.version), "Could not restore that version.")}
-                    className="inline-flex items-center gap-2 rounded-sm border border-border px-3 py-1.5 text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
+                  <Button size="sm" className="font-sans" disabled={isBusy} onClick={() => void run(() => onRestore(selected.version), "Could not restore that version.")}>
+                    <RotateCcw aria-hidden="true" />
                     Restore this version
-                  </button>
+                  </Button>
                 </div>
                 {selected.title !== title ? (
-                  <p className="border-b border-border px-4 py-2 text-xs">
+                  <p className="border-b border-border px-4 py-2">
                     Title: <del className="text-danger">{selected.title}</del> → <ins className="text-sage no-underline">{title}</ins>
                   </p>
                 ) : null}
-                <pre className="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-5">
+                <pre className="min-h-0 flex-1 overflow-auto bg-background p-4 font-mono text-xs leading-5">
                   {diff.map((line, index) => (
                     <div
                       key={index}
@@ -181,7 +172,7 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
                 </pre>
               </>
             ) : (
-              <p className="p-4 text-xs text-muted-foreground">Select a version to see what changed.</p>
+              <p className="p-4 text-mute">Select a version to see what changed.</p>
             )}
           </section>
         </div>
