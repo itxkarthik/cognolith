@@ -509,10 +509,12 @@ export function GoogleDriveBackupSettings() {
           !(result.statusError instanceof APIRequestError) ||
           result.statusError.errorCode !== "GOOGLE_DRIVE_NOT_CONFIGURED",
       };
-      setStatus(result.status ?? fallbackStatus);
+      const shown = result.status ?? fallbackStatus;
+      setStatus(shown);
       setBackups(result.backups);
-      // Not configured is a state, not a failure: the card's "Backup is unavailable" panel says it
-      if (fallbackStatus.configured) setError(safeBackupError(result.statusError));
+      // Not configured is a state, not a failure, once the card's "Backup is unavailable"
+      // panel says it; a stale configured status on screen still needs the error
+      if (shown.configured) setError(safeBackupError(result.statusError));
       setIsLoading(false);
       return;
     }

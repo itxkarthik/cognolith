@@ -19,6 +19,12 @@ export type TextPromptOptions = {
 
 type Pending = TextPromptOptions & { resolve: (value: string | null) => void };
 
+/** The dialog's answer for what was typed: trimmed, or null if empty and not allowEmpty. */
+export function promptAnswer(typed: string, allowEmpty = false): string | null {
+  const trimmed = typed.trim();
+  return trimmed || allowEmpty ? trimmed : null;
+}
+
 /**
  * An in-app replacement for window.prompt: `ask(options)` opens a dialog and resolves to
  * the trimmed text, or null when it is cancelled (or left empty, unless allowEmpty). Render `dialog` once.
@@ -47,7 +53,8 @@ export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    finish(value.trim() || (pending?.allowEmpty ? "" : null));
+    const answer = promptAnswer(value, pending?.allowEmpty);
+    if (answer !== null) finish(answer);
   };
 
   const dialog = (
@@ -72,7 +79,7 @@ export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<
             <Button type="button" variant="outline" onClick={() => finish(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!value.trim() && !pending?.allowEmpty}>
+            <Button type="submit" disabled={promptAnswer(value, pending?.allowEmpty) === null}>
               {pending?.confirmLabel ?? "Save"}
             </Button>
           </DialogFooter>

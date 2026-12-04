@@ -7,6 +7,7 @@ from app import crud
 from app.models.note import NoteLinks, NoteLinkType
 from app.models.user import User, UserCreate
 from app.schemas.note import NoteCreate, NoteUpdate
+from app.services import note_service
 from app.services.note_service import create_note, update_note
 
 
@@ -118,3 +119,42 @@ def test_a_note_with_a_related_link_from_a_linking_note_still_saves(
     assert [(link.source_note_id, link.link_type) for link in links] == [
         (source.id, NoteLinkType.related)
     ]
+
+
+def test_an_autosave_that_keeps_the_title_does_not_rescan_incoming_links(
+    session: Session, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    note_id = _note(session, user, "Packing list")
+    calls: list[int] = []
+    monkeypatch.setattr(
+        note_service,
+        "_apply_incoming_wiki_links",
+        lambda **kwargs: calls.append(kwargs["target_note"].id),
+    )
+
+    # The editor sends the title with every autosave, unchanged or differing only in case
+    update_note(
+        session=session,
+        current_user=user,
+        note_id=note_id,
+        payload=NoteUpdate(title="Packing list", content="socks"),
+    )
+    update_note(
+        session=session, current_user=user, note_id=note_id, payload=NoteUpdate(title="packing LIST")
+    )
+
+    assert calls == []
+
+
+def test_another_users_link_never_points_at_this_users_note(
+    session: Session, user: User
+) -> None:
+    other = crud.create_user(
+        session=session,
+        user_create=UserCreate(email="late-links-other@example.com", password="secure-password"),
+    )
+    _note(session, other, "Their trip", "See [[Packing list]].")
+
+    target = _note(session, user, "Packing list")
+
+    assert _links_to(session, target) == set()

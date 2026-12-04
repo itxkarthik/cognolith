@@ -620,7 +620,7 @@ function NotesWorkspace() {
   const treeNotes = vaultNotes.length > 0 ? vaultNotes : notes;
   const headings = useMemo(() => extractMarkdownHeadings(draft.content), [draft.content]);
   const previewText = useMemo(() => markdownToPlainText(draft.content), [draft.content]);
-  const wordCount = useMemo(() => previewText.split(/\s+/).filter(Boolean).length, [previewText]);
+  const wordCount = previewText.split(/\s+/).filter(Boolean).length;
   const wikiLinkTitles = useMemo(() => extractWikiLinkTitles(draft.content), [draft.content]);
   const linkedNotes = useMemo(
     () =>

@@ -81,8 +81,15 @@ export async function getTwoFactorStatus(): Promise<TwoFactorStatus> {
 	return response.data;
 }
 
-export async function startTwoFactorSetup(password: string): Promise<{ secret: string; otpauth_uri: string; qr_svg: string }> {
-	const response = await apiClient.post<{ secret: string; otpauth_uri: string; qr_svg: string }>("/auth/2fa/setup", { password });
+export interface TwoFactorSetup {
+	secret: string;
+	otpauth_uri: string;
+	/** The otpauth link as a QR code, an SVG data URI drawn by the server */
+	qr_svg: string;
+}
+
+export async function startTwoFactorSetup(password: string): Promise<TwoFactorSetup> {
+	const response = await apiClient.post<TwoFactorSetup>("/auth/2fa/setup", { password });
 	return response.data;
 }
 

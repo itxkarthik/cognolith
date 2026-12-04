@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
-import { globalSearch, type SearchEntityType } from "@/lib/api/search";
+import { globalSearch, searchErrorMessage, type SearchEntityType } from "@/lib/api/search";
 import { SearchBar } from "@/components/features/search/SearchBar";
 import { SearchFilters } from "@/components/features/search/SearchFilters";
 import { SearchResults } from "@/components/features/search/SearchResults";
@@ -46,11 +46,10 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
         setTotal(response.total);
         setPage(response.page);
         setSemanticAvailable(response.semantic_available !== false);
-      } catch {
-        // A raw "status code 503" means nothing to a reader; say what happened instead
+      } catch (caught) {
         setResults([]);
         setTotal(0);
-        setError("Search isn't available right now. Try again in a moment.");
+        setError(searchErrorMessage(caught));
       } finally {
         setIsLoading(false);
       }
@@ -138,7 +137,7 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
         <>
           {!semanticAvailable && !isLoading ? (
             <p className="rounded-sm border border-border bg-muted p-3 text-sm text-muted-foreground">
-              Showing title and text matches only. Install an embedding model in Settings to also search by meaning.
+              Search by meaning isn&apos;t available right now, so these are title and text matches only.
             </p>
           ) : null}
           <SearchResults query={query} results={results} total={total} isLoading={isLoading} />

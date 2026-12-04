@@ -13,6 +13,7 @@ import {
   revokeSignInSession,
   startTwoFactorSetup,
   type SignInSession,
+  type TwoFactorSetup,
   type TwoFactorStatus,
 } from "@/lib/api/auth";
 import { deviceName } from "@/lib/utils/deviceName";
@@ -29,7 +30,7 @@ function when(value: string): string {
 export function SecuritySettings() {
   const [sessions, setSessions] = useState<SignInSession[]>([]);
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);
-  const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string; qr_svg: string } | null>(null);
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
