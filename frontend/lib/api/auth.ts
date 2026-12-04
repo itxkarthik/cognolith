@@ -81,8 +81,8 @@ export async function getTwoFactorStatus(): Promise<TwoFactorStatus> {
 	return response.data;
 }
 
-export async function startTwoFactorSetup(password: string): Promise<{ secret: string; otpauth_uri: string }> {
-	const response = await apiClient.post<{ secret: string; otpauth_uri: string }>("/auth/2fa/setup", { password });
+export async function startTwoFactorSetup(password: string): Promise<{ secret: string; otpauth_uri: string; qr_svg: string }> {
+	const response = await apiClient.post<{ secret: string; otpauth_uri: string; qr_svg: string }>("/auth/2fa/setup", { password });
 	return response.data;
 }
 

@@ -15,6 +15,7 @@ import {
   type SignInSession,
   type TwoFactorStatus,
 } from "@/lib/api/auth";
+import { deviceName } from "@/lib/utils/deviceName";
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -28,7 +29,7 @@ function when(value: string): string {
 export function SecuritySettings() {
   const [sessions, setSessions] = useState<SignInSession[]>([]);
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);
-  const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; otpauth_uri: string; qr_svg: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -87,7 +88,7 @@ export function SecuritySettings() {
               <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                 <div className="min-w-0">
                   <p className="truncate text-foreground" title={item.user_agent ?? undefined}>
-                    {item.user_agent || "Unknown device"} {item.current ? <Badge>This device</Badge> : null}
+                    {deviceName(item.user_agent)} {item.current ? <Badge>This device</Badge> : null}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {item.ip_address || "Unknown IP"} · signed in {when(item.signed_in_at)} · last active {when(item.last_used_at)}
@@ -137,8 +138,13 @@ export function SecuritySettings() {
               })}
             >
               <p className="text-sm text-muted-foreground">
-                Add this key to your authenticator app, or <a href={setup.otpauth_uri} className="underline underline-offset-4">open it in the app</a>, then enter the code it shows.
+                Scan this code with your authenticator app, then enter the code it shows. On this device, you can{" "}
+                <a href={setup.otpauth_uri} className="underline underline-offset-4">open it in the app</a> instead.
               </p>
+              {/* A data: URI drawn by the server; next/image would only pass it through */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={setup.qr_svg} alt="QR code for your authenticator app" width={200} height={200} className="rounded-sm border border-border bg-white p-2" />
+              <p className="text-xs text-muted-foreground">Can&apos;t scan it? Type this key into the app:</p>
               <code className="block break-all border border-border bg-muted px-3 py-2 font-mono text-sm">{setup.secret}</code>
               <Label htmlFor="2fa-enable-code">Code from the app</Label>
               <Input id="2fa-enable-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value)} required />
