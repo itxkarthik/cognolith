@@ -1,11 +1,10 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { KeyRound } from "lucide-react";
 import Link from "next/link";
 
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
-import { Button, Card, CardContent, Input, Label } from "@/components/ui";
+import { Button, Input, Label } from "@/components/ui";
 import { confirmPasswordReset, requestPasswordReset } from "@/lib/api/auth";
 import { sanitizeVerificationCode } from "@/lib/verification";
 
@@ -55,18 +54,12 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-background">
-        <CardContent className="p-8">
-          <div className="flex h-11 w-11 items-center justify-center rounded-sm border border-border bg-muted">
-            <KeyRound className="h-5 w-5 text-foreground" />
-          </div>
-          <p className="mt-5 text-xs text-muted-foreground">Account security</p>
-          <h1 className="mt-2 text-3xl font-bold text-foreground">Reset your password</h1>
+    <div className="flex w-full max-w-[360px] flex-col">
+                    <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.025em]">Reset your password</h1>
 
           {step === "done" ? (
-            <div className="mt-6 space-y-5">
-              <p className="text-sm text-muted-foreground">
+            <div className="mt-6 flex flex-col gap-5">
+              <p className="text-mute">
                 Your password was changed and every device was signed out.
               </p>
               <Button asChild className="w-full">
@@ -74,8 +67,8 @@ export default function ForgotPasswordPage() {
               </Button>
             </div>
           ) : step === "email" ? (
-            <form onSubmit={onRequest} className="mt-6 space-y-5">
-              <p className="text-sm text-muted-foreground">We&apos;ll email you a six-digit code to choose a new password.</p>
+            <form onSubmit={onRequest} className="mt-6 flex flex-col gap-5">
+              <p className="text-mute">We&apos;ll email you a six-digit code to choose a new password.</p>
               <div className="space-y-2">
                 <Label htmlFor="reset-email">Email</Label>
                 <Input
@@ -85,17 +78,17 @@ export default function ForgotPasswordPage() {
                   required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="name@example.com"
+                  placeholder="you@example.com"
                 />
               </div>
-              {error ? <div role="alert" className="border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
+              {error ? <div role="alert" className="text-danger">{error}</div> : null}
               <Button type="submit" disabled={isSubmitting} className="w-full">
                 {isSubmitting ? <LoadingSpinner /> : "Send reset code"}
               </Button>
             </form>
           ) : (
-            <form onSubmit={onConfirm} className="mt-6 space-y-5">
-              {notice ? <div className="border border-border bg-muted px-4 py-3 text-sm text-foreground">{notice}</div> : null}
+            <form onSubmit={onConfirm} className="mt-6 flex flex-col gap-5">
+              {notice ? <div role="status" className="text-mute">{notice}</div> : null}
               <div className="space-y-2">
                 <Label htmlFor="reset-code">Code</Label>
                 <Input
@@ -135,7 +128,7 @@ export default function ForgotPasswordPage() {
                   onChange={(event) => setConfirmation(event.target.value)}
                 />
               </div>
-              {error ? <div role="alert" className="border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
+              {error ? <div role="alert" className="text-danger">{error}</div> : null}
               <Button type="submit" disabled={isSubmitting || code.length !== 6} className="w-full">
                 {isSubmitting ? <LoadingSpinner /> : "Set new password"}
               </Button>
@@ -145,11 +138,9 @@ export default function ForgotPasswordPage() {
             </form>
           )}
 
-          <p className="mt-5 text-center text-sm text-muted-foreground">
-            Remembered it? <Link href="/auth/login" className="font-medium underline underline-offset-4">Sign in</Link>
+          <p className="mt-6 text-mute">
+            Remembered it? <Link href="/auth/login" className="text-sage hover:underline">Sign in</Link>
           </p>
-        </CardContent>
-      </Card>
     </div>
   );
 }

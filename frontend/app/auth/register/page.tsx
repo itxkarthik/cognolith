@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
-import { Button, Card, CardContent, Input, Label } from "@/components/ui";
+import { Button, Input, Label } from "@/components/ui";
 import { register } from "@/lib/api/auth";
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
 import { useAuthStore } from "@/store/authStore";
@@ -39,21 +39,18 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-background">
-        <CardContent className="p-8">
-          <p className="text-xs text-muted-foreground">Get started</p>
-          <h1 className="mt-2 text-3xl font-bold text-foreground">Create account</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Build your personal knowledge system.</p>
+    <div className="flex w-full max-w-[360px] flex-col">
+                    <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.025em]">Create account</h1>
+          <p className="mt-1.5 text-mute">A private workspace on your own server.</p>
 
-          <form onSubmit={onSubmit} className="mt-6 space-y-4">
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5">
             <div className="space-y-2">
               <Label htmlFor="register-name">Full name</Label>
-              <Input id="register-name" value={fullName} onChange={(event) => setFullName(event.target.value)} type="text" autoComplete="name" required placeholder="Enter your full name" />
+              <Input id="register-name" value={fullName} onChange={(event) => setFullName(event.target.value)} type="text" autoComplete="name" required />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="register-email">Email address</Label>
-              <Input id="register-email" value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required placeholder="name@example.com" />
+              <Label htmlFor="register-email">Email</Label>
+              <Input id="register-email" value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required placeholder="you@example.com" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="register-password">Password</Label>
@@ -61,7 +58,7 @@ export default function RegisterPage() {
             </div>
 
             {error ? (
-              <div className="rounded-sm border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+              <div role="alert" className="text-danger">
                 {error}
               </div>
             ) : null}
@@ -71,14 +68,12 @@ export default function RegisterPage() {
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-muted-foreground">
+          <p className="mt-6 text-mute">
             Already have an account?{" "}
-            <Link href="/auth/login" className="font-medium underline underline-offset-4">
+            <Link href="/auth/login" className="text-sage hover:underline">
               Sign in
             </Link>
           </p>
-        </CardContent>
-      </Card>
     </div>
   );
 }
