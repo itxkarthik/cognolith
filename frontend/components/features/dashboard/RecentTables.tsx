@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatBytes } from "@/components/features/documents/utils";
+import { documentKind, documentState, formatBytes, TONE_TEXT } from "@/components/features/documents/utils";
 import { relativeTime } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils/cn";
 import type { DocumentResponse, NoteFolder, NoteResponse } from "@/types";
@@ -133,14 +133,6 @@ export function RecentNotes({
   );
 }
 
-function documentState(document: DocumentResponse): { label: string; tone: string } {
-  if (document.status === "failed") return { label: "Failed", tone: "text-danger" };
-  if (document.status !== "completed") return { label: "Reading text", tone: "text-mute" };
-  if (document.embedding_status === "indexed") return { label: "Indexed", tone: "text-sage" };
-  // The text was read; only semantic search is missing (usually no embedding model yet)
-  return { label: "Text only", tone: "text-warn" };
-}
-
 export function RecentDocuments({
   documents,
   isLoading,
@@ -175,11 +167,11 @@ export function RecentDocuments({
             <Link key={document.id} href={`/dashboard/documents/${document.id}`} className={cn(row, "hover:bg-subtle")}>
               <span className="flex min-w-0 items-center gap-2.5 font-medium">
                 <span className="shrink-0 rounded-sm bg-subtle px-1.5 py-[3px] font-mono text-[10px] leading-none text-mute">
-                  {document.file_type.replace(/^\./, "").toUpperCase().slice(0, 4)}
+                  {documentKind(document.file_type)}
                 </span>
                 <span className="truncate">{document.title || document.file_name}</span>
               </span>
-              <span className={cn("flex items-center gap-1.5 font-mono text-[11.5px]", state.tone)}>
+              <span className={cn("flex items-center gap-1.5 font-mono text-[11.5px]", TONE_TEXT[state.tone])}>
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                 {state.label}
               </span>

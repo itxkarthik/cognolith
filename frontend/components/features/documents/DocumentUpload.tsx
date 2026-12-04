@@ -4,10 +4,15 @@ import { FileUp, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { APIRequestError } from "@/lib/api/client";
+import { cn } from "@/lib/utils/cn";
 
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";
+
+import { formatBytes } from "./utils";
 
 interface DocumentUploadProps {
   onSuccess?: (document: DocumentResponse) => void;
@@ -34,7 +39,7 @@ export function DocumentUpload({ onSuccess }: DocumentUploadProps) {
     setDuplicate(null);
 
     if (!file) {
-      setLocalError("Please choose a document file to upload.");
+      setLocalError("Choose a file to upload.");
       return;
     }
 
@@ -68,75 +73,84 @@ export function DocumentUpload({ onSuccess }: DocumentUploadProps) {
     await upload(false);
   };
 
-  return (
-    <form onSubmit={handleSubmit} className="space-y-5 border border-border bg-background p-6">
-      <div>
-        <p className="text-xs text-muted-foreground">Upload</p>
-        <h2 className="mt-2 text-2xl font-bold text-foreground">Add a new document</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Supported formats: PDF, DOCX, PPTX, EPUB, HTML, CSV, Markdown, TXT, and images (PNG, JPG, WebP), whose text is recognised.</p>
-      </div>
+  const field = "flex flex-col gap-1.5";
+  const label = "font-medium";
 
-      <div className="space-y-2">
-        <label htmlFor="document-file" className="text-sm font-medium text-foreground">Document file</label>
-        <div className="border border-dashed border-border bg-muted p-4">
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <div className={field}>
+        <label htmlFor="document-file" className={label}>
+          File
+        </label>
+        <label
+          htmlFor="document-file"
+          className="flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed border-[var(--hairline-strong)] p-4 hover:bg-subtle focus-within:border-sage/60"
+        >
+          <UploadCloud aria-hidden="true" className="size-5 shrink-0 text-mute" strokeWidth={1.75} />
+          <span className={cn("flex-1 truncate", file ? "font-medium" : "text-mute")}>
+            {file ? file.name : "Choose a file"}
+          </span>
+          <span className="shrink-0 font-mono text-xs text-mute">{file ? formatBytes(file.size) : "Browse"}</span>
           <input
             id="document-file"
             type="file"
             accept=".pdf,.docx,.pptx,.epub,.html,.htm,.csv,.md,.txt,.png,.jpg,.jpeg,.webp"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-            }}
-            className="block w-full text-sm text-muted-foreground file:mr-4 file:rounded-sm file:border file:border-border file:bg-background file:px-3 file:py-2 file:text-sm file:text-foreground"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            className="sr-only"
           />
-          {file ? (
-            <p className="mt-2 inline-flex items-center gap-2 text-xs text-muted-foreground">
-              <FileUp className="h-3.5 w-3.5" />
-              {file.name}
-            </p>
-          ) : null}
+        </label>
+        <p className="text-mute">PDF, Word, PowerPoint, EPUB, HTML, CSV, Markdown, text, or an image whose text is recognised.</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_120px]">
+        <div className={field}>
+          <label htmlFor="document-title" className={label}>
+            Title <span className="font-normal text-mute">(optional)</span>
+          </label>
+          <Input id="document-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="The file name" />
+        </div>
+        <div className={field}>
+          <label htmlFor="document-language" className={label}>
+            Language
+          </label>
+          <Input id="document-language" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="en" className="font-mono" />
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <label htmlFor="document-title" className="text-sm font-medium text-foreground">Title (optional)</label>
-          <input id="document-title" type="text" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Leave blank to use filename" className="w-full rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none" />
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="document-language" className="text-sm font-medium text-foreground">Language</label>
-          <input id="document-language" type="text" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="en" className="w-full rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none" />
-        </div>
+      <div className={field}>
+        <label htmlFor="document-tags" className={label}>
+          Tags <span className="font-normal text-mute">(comma separated)</span>
+        </label>
+        <Input id="document-tags" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="travel, receipts" />
       </div>
 
-      <div className="space-y-2">
-        <label htmlFor="document-tags" className="text-sm font-medium text-foreground">Tags (comma separated)</label>
-        <input id="document-tags" type="text" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="research, planning, handbook" className="w-full rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none" />
-      </div>
-
-      {errorMessage ? <p className="rounded-sm border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{errorMessage}</p> : null}
+      {errorMessage ? (
+        <p role="alert" className="text-danger">
+          {errorMessage}
+        </p>
+      ) : null}
 
       {duplicate ? (
-        <div role="alert" className="space-y-2 rounded-sm border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-foreground">
+        <div role="alert" className="flex flex-col gap-2.5 rounded-lg border border-warn/40 p-3.5">
           <p>{duplicate.message}</p>
           <div className="flex flex-wrap gap-2">
-            <Link href={`/dashboard/documents/${duplicate.id}`} className="rounded-sm border border-border bg-background px-3 py-1.5 text-xs hover:bg-accent">
-              Open it
-            </Link>
-            <button type="button" onClick={() => void upload(true)} disabled={isUploading} className="rounded-sm border border-border bg-background px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-60">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/dashboard/documents/${duplicate.id}`}>Open it</Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void upload(true)} disabled={isUploading}>
               Keep both
-            </button>
-            <button type="button" onClick={() => setDuplicate(null)} className="rounded-sm border border-border bg-background px-3 py-1.5 text-xs hover:bg-accent">
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setDuplicate(null)}>
               Skip
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
 
-      <button type="submit" disabled={isUploading} className="inline-flex items-center gap-2 rounded-sm border border-border bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60">
-        <UploadCloud className="h-4 w-4" />
-        {isUploading ? "Uploading..." : "Upload document"}
-      </button>
+      <Button type="submit" disabled={isUploading} className="self-start">
+        <FileUp aria-hidden="true" />
+        {isUploading ? "Uploading…" : "Upload"}
+      </Button>
     </form>
   );
 }
