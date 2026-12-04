@@ -96,7 +96,7 @@ export function SaveAsNote({ defaultTitle, folders, isSaving, onSave }: SaveAsNo
             </p>
           ) : null}
 
-          {errorMessage ? <p className="text-xs text-[#a50011]">{errorMessage}</p> : null}
+          {errorMessage ? <p className="text-xs text-danger">{errorMessage}</p> : null}
         </form>
       ) : null}
     </section>

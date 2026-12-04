@@ -61,7 +61,7 @@ export default function RegisterPage() {
             </div>
 
             {error ? (
-              <div className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">
+              <div className="rounded-sm border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
                 {error}
               </div>
             ) : null}

@@ -30,7 +30,7 @@ export function DocumentList({ documents, isLoading, errorMessage, onDeleteDocum
   }
 
   if (errorMessage) {
-    return <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-4 text-sm text-[#a50011]">{errorMessage}</p>;
+    return <p className="rounded-sm border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{errorMessage}</p>;
   }
 
   if (documents.length === 0) {

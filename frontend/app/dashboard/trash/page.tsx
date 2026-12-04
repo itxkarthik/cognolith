@@ -63,7 +63,7 @@ function TrashSection({
                   type="button"
                   disabled={busy}
                   onClick={() => onDeleteForever(kind, item)}
-                  className="inline-flex items-center gap-2 rounded-sm border border-[#ff3b30] px-3 py-1.5 text-xs text-[#a50011] hover:bg-[#ff3b30]/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-sm border border-danger/40 px-3 py-1.5 text-xs text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete forever
@@ -127,7 +127,7 @@ export default function TrashPage() {
         </p>
       </section>
       {error ? (
-        <p role="alert" className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">
+        <p role="alert" className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
           {error}
         </p>
       ) : null}

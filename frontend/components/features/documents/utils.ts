@@ -39,11 +39,11 @@ export function formatBytes(bytes: number) {
 export function getStatusClasses(status: string) {
   switch (status.toLowerCase()) {
     case "completed":
-      return "border-[#30d158] bg-[#30d158]/10 text-[#1f7a36]";
+      return "border-sage/40 bg-sage/10 text-sage";
     case "processing":
-      return "border-[#ff9f0a] bg-[#ff9f0a]/10 text-[#7d5206]";
+      return "border-warn/40 bg-warn/10 text-warn";
     case "failed":
-      return "border-[#ff3b30] bg-[#ff3b30]/10 text-[#a50011]";
+      return "border-danger/40 bg-danger/10 text-danger";
     case "deleted":
       return "border-[rgba(15,0,0,0.18)] bg-accent text-muted-foreground";
     default:

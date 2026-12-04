@@ -65,7 +65,7 @@ export default function ChatPage() {
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={200} placeholder="Search chats and messages" aria-label="Search chats" className="w-full bg-transparent text-sm outline-none" />
       </label>
 
-      {error ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p> : null}
+      {error ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null}
 
       <section className="space-y-2">
         {isLoading ? (

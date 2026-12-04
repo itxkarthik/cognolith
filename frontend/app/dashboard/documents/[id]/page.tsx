@@ -76,16 +76,16 @@ export default function DocumentDetailsPage() {
       </Link>
 
       {!isValidId ? (
-        <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-4 text-sm text-[#a50011]">Invalid document id.</p>
+        <p className="rounded-sm border border-danger/40 bg-danger/10 p-4 text-sm text-danger">Invalid document id.</p>
       ) : isLoading && !selectedDocument ? (
         <div className="border border-border bg-background p-6">
           <LoadingSpinner label="Loading document..." />
         </div>
       ) : error ? (
-        <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-4 text-sm text-[#a50011]">{error}</p>
+        <p className="rounded-sm border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{error}</p>
       ) : selectedDocument ? (
         <>
-          {summaryError ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-4 text-sm text-[#a50011]">{summaryError}</p> : null}
+          {summaryError ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{summaryError}</p> : null}
           <DocumentViewer
             document={selectedDocument}
             isDeleting={isDeleting}

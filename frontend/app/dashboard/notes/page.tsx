@@ -657,7 +657,7 @@ function NotesWorkspace() {
   return (
     <div className="space-y-3">
       {promptDialog}
-      {error ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p> : null}
+      {error ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null}
 
       <section className="overflow-hidden border border-border bg-background">
         <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col xl:grid xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)_300px]">
@@ -715,7 +715,7 @@ function NotesWorkspace() {
           ) : null}
 
           {hasConflict ? (
-            <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[#ff9f0a] bg-[#ff9f0a]/10 px-4 py-2 text-xs text-foreground">
+            <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-2 text-xs text-foreground">
               <span className="flex-1">This note was changed in another tab or device. Your latest edits are not saved.</span>
               <button type="button" onClick={() => void handleLoadLatest()} className="rounded-sm border border-border bg-background px-2 py-1 hover:bg-muted">
                 Load latest

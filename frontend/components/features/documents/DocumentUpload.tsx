@@ -114,10 +114,10 @@ export function DocumentUpload({ onSuccess }: DocumentUploadProps) {
         <input id="document-tags" type="text" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="research, planning, handbook" className="w-full rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none" />
       </div>
 
-      {errorMessage ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 px-3 py-2 text-sm text-[#a50011]">{errorMessage}</p> : null}
+      {errorMessage ? <p className="rounded-sm border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{errorMessage}</p> : null}
 
       {duplicate ? (
-        <div role="alert" className="space-y-2 rounded-sm border border-[#ff9f0a] bg-[#ff9f0a]/10 px-3 py-2 text-sm text-foreground">
+        <div role="alert" className="space-y-2 rounded-sm border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-foreground">
           <p>{duplicate.message}</p>
           <div className="flex flex-wrap gap-2">
             <Link href={`/dashboard/documents/${duplicate.id}`} className="rounded-sm border border-border bg-background px-3 py-1.5 text-xs hover:bg-accent">

@@ -81,7 +81,7 @@ export function NoteEditor({
               void onDelete();
             }}
             disabled={isDeleting}
-            className="inline-flex items-center gap-2 rounded-sm border border-[#ff3b30] px-3 py-2 text-sm text-[#a50011] hover:bg-[#ff3b30]/10 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-sm border border-danger/40 px-3 py-2 text-sm text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             {isDeleting ? "Deleting..." : "Delete"}
@@ -129,7 +129,7 @@ export function NoteEditor({
             "No changes saved yet"
           )}
         </div>
-        {autoSaveError ? <span className="text-[#a50011]">{autoSaveError}</span> : <span>FORMAT: MARKDOWN · MODE: AUTOSAVE</span>}
+        {autoSaveError ? <span className="text-danger">{autoSaveError}</span> : <span>FORMAT: MARKDOWN · MODE: AUTOSAVE</span>}
       </div>
     </section>
   );

@@ -109,7 +109,7 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
             Save version
           </button>
           {error ? (
-            <p role="alert" className="text-xs text-[#a50011]">
+            <p role="alert" className="text-xs text-danger">
               {error}
             </p>
           ) : null}
@@ -160,7 +160,7 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
                 </div>
                 {selected.title !== title ? (
                   <p className="border-b border-border px-4 py-2 text-xs">
-                    Title: <del className="text-[#a50011]">{selected.title}</del> → <ins className="text-[#1a7f37] no-underline">{title}</ins>
+                    Title: <del className="text-danger">{selected.title}</del> → <ins className="text-sage no-underline">{title}</ins>
                   </p>
                 ) : null}
                 <pre className="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-5">
@@ -169,8 +169,8 @@ export function NoteHistory({ noteId, title, content, open, onOpenChange, onSave
                       key={index}
                       className={cn(
                         "whitespace-pre-wrap",
-                        line.kind === "added" && "bg-[#1a7f37]/10 text-[#1a7f37]",
-                        line.kind === "removed" && "bg-[#ff3b30]/10 text-[#a50011]"
+                        line.kind === "added" && "bg-sage/10 text-sage",
+                        line.kind === "removed" && "bg-danger/10 text-danger"
                       )}
                     >
                       <span aria-hidden="true">{line.kind === "added" ? "+ " : line.kind === "removed" ? "- " : "  "}</span>

@@ -80,7 +80,7 @@ export function SecuritySettings() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6 py-5">
-        {error ? <p role="alert" className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 px-3 py-2 text-sm text-[#a50011]">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-sm border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p> : null}
 
         <section className="space-y-2">
           <h3 className="text-sm font-bold text-foreground">Signed-in devices</h3>

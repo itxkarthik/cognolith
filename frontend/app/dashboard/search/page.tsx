@@ -132,7 +132,7 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p>
+        <p role="alert" className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p>
       ) : (
         <>
           {!semanticAvailable && !isLoading ? (

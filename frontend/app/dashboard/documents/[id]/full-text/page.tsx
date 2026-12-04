@@ -57,7 +57,7 @@ export default function DocumentFullTextPage() {
           <LoadingSpinner label="Loading full document text..." />
         </div>
       ) : errorMessage ? (
-        <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-4 text-sm text-[#a50011]">{errorMessage}</p>
+        <p className="rounded-sm border border-danger/40 bg-danger/10 p-4 text-sm text-danger">{errorMessage}</p>
       ) : document ? (
         <DocumentFullText document={document} />
       ) : (

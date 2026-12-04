@@ -88,7 +88,7 @@ export default function ForgotPasswordPage() {
                   placeholder="name@example.com"
                 />
               </div>
-              {error ? <div role="alert" className="border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">{error}</div> : null}
+              {error ? <div role="alert" className="border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
               <Button type="submit" disabled={isSubmitting} className="w-full">
                 {isSubmitting ? <LoadingSpinner /> : "Send reset code"}
               </Button>
@@ -135,7 +135,7 @@ export default function ForgotPasswordPage() {
                   onChange={(event) => setConfirmation(event.target.value)}
                 />
               </div>
-              {error ? <div role="alert" className="border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">{error}</div> : null}
+              {error ? <div role="alert" className="border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
               <Button type="submit" disabled={isSubmitting || code.length !== 6} className="w-full">
                 {isSubmitting ? <LoadingSpinner /> : "Set new password"}
               </Button>

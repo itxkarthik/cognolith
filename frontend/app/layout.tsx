@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { IBM_Plex_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { OfflineIndicator } from "@/components/shared/OfflineIndicator";
@@ -10,11 +10,9 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "700"],
-  variable: "--font-mono",
-});
+// Served from this app at build time (next/font), never from a font CDN at runtime
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const metadata: Metadata = {
   title: "Cognolith",
@@ -29,8 +27,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F9F3E8" },
-    { media: "(prefers-color-scheme: dark)", color: "#121010" },
+    { media: "(prefers-color-scheme: light)", color: "#F4F3EE" },
+    { media: "(prefers-color-scheme: dark)", color: "#0E1211" },
   ],
 };
 
@@ -40,8 +38,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cn(ibmPlexMono.variable, "font-sans")} suppressHydrationWarning>
-      <body className={cn(ibmPlexMono.variable, "bg-background font-sans antialiased")}>
+    <html lang="en" className={cn(geist.variable, geistMono.variable, "font-sans")} suppressHydrationWarning>
+      <body className="bg-background font-sans antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {process.env.NODE_ENV === "production" ? (
             // Dev builds change on every edit; a worker there would serve stale files

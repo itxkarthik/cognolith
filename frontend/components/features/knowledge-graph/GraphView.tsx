@@ -38,9 +38,9 @@ export const GraphView: React.FC<GraphViewProps> = ({ onNodeClick }) => {
 
     const rootStyle = getComputedStyle(document.documentElement);
     const palette = {
-      foreground: rootStyle.getPropertyValue("--ink").trim() || "#201d1d",
-      mutedForeground: rootStyle.getPropertyValue("--mute").trim() || "#646262",
-      border: rootStyle.getPropertyValue("--hairline-strong").trim() || "#646262",
+      foreground: rootStyle.getPropertyValue("--ink").trim() || "#e3e2da",
+      mutedForeground: rootStyle.getPropertyValue("--mute").trim() || "#8c9590",
+      border: rootStyle.getPropertyValue("--hairline-strong").trim() || "#8c9590",
     };
 
     const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));

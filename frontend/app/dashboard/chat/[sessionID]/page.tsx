@@ -133,7 +133,7 @@ export default function ChatSessionPage() {
   if (Number.isNaN(sessionId) || sessionId <= 0) {
     return (
       <div className="space-y-4 border border-border bg-background p-6">
-        <p className="text-sm text-[#a50011]">Invalid session id.</p>
+        <p className="text-sm text-danger">Invalid session id.</p>
         <Link href="/dashboard/chat" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" />
           Back to Sessions
@@ -190,7 +190,7 @@ export default function ChatSessionPage() {
               <button type="button" onClick={() => void exportChat()} aria-label="Export as Markdown" title="Export as Markdown" className="border border-border p-2 hover:bg-accent">
                 <Download className="h-4 w-4" />
               </button>
-              <button type="button" onClick={() => void deleteChat()} disabled={isSendingMessage} aria-label="Delete chat" title="Delete chat" className="border border-[#ff3b30] p-2 text-[#a50011] hover:bg-[#ff3b30]/10 disabled:opacity-50">
+              <button type="button" onClick={() => void deleteChat()} disabled={isSendingMessage} aria-label="Delete chat" title="Delete chat" className="border border-danger/40 p-2 text-danger hover:bg-danger/10 disabled:opacity-50">
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -198,7 +198,7 @@ export default function ChatSessionPage() {
         </div>
       </section>
 
-      {error ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p> : null}
+      {error ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null}
 
       {aiStatus !== "ready" ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">

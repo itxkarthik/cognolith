@@ -129,7 +129,7 @@ function VerifyEmailForm() {
               ))}
             </div>
 
-            {error ? <div className="border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">{error}</div> : null}
+            {error ? <div className="border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
             {notice ? <div className="border border-border bg-muted px-4 py-3 text-sm text-foreground">{notice}</div> : null}
 
             <Button type="submit" disabled={isSubmitting || digits.some((digit) => !digit)} className="w-full">

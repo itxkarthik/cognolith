@@ -63,7 +63,7 @@ export function DocumentViewer({
               <RotateCcw className="h-4 w-4" />
               Reprocess
             </button>
-            <button type="button" onClick={() => void handleDeleteClick()} disabled={!onDelete || isDeleting} className="inline-flex items-center gap-2 rounded-sm border border-[#ff3b30] px-3 py-2 text-sm text-[#a50011] hover:bg-[#ff3b30]/10 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" onClick={() => void handleDeleteClick()} disabled={!onDelete || isDeleting} className="inline-flex items-center gap-2 rounded-sm border border-danger/40 px-3 py-2 text-sm text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50">
               <Trash2 className="h-4 w-4" />
               {isDeleting ? "Deleting..." : "Delete"}
             </button>
@@ -74,12 +74,12 @@ export function DocumentViewer({
           <p className="mt-4 text-sm text-muted-foreground">Extracting text, embeddings and a summary in the background. This page updates when it finishes.</p>
         ) : null}
         {document.status === "failed" ? (
-          <p className="mt-4 rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">
+          <p className="mt-4 rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
             Processing failed: {document.processing_error || "an unexpected error occurred."}
           </p>
         ) : null}
         {document.status === "completed" && document.embedding_status === "failed" ? (
-          <p className="mt-4 rounded-sm border border-[#ff9f0a] bg-[#ff9f0a]/10 p-3 text-sm text-foreground">
+          <p className="mt-4 rounded-sm border border-warn/40 bg-warn/10 p-3 text-sm text-foreground">
             {NOT_SEARCHABLE_MESSAGE}
           </p>
         ) : null}
