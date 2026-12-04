@@ -511,7 +511,8 @@ export function GoogleDriveBackupSettings() {
       };
       setStatus(result.status ?? fallbackStatus);
       setBackups(result.backups);
-      setError(safeBackupError(result.statusError));
+      // Not configured is a state, not a failure: the card's "Backup is unavailable" panel says it
+      if (fallbackStatus.configured) setError(safeBackupError(result.statusError));
       setIsLoading(false);
       return;
     }
