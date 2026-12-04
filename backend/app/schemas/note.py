@@ -171,7 +171,8 @@ class MarkdownImportResult(BaseModel):
 
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
-    content: str = Field(min_length=1)
+    # Empty is allowed: a new note starts blank instead of holding placeholder text
+    content: str = ""
     folder_id: int | None = None
     content_type: str = Field(default="markdown", max_length=20)
     keywords: list[str] = Field(default_factory=list)
@@ -215,7 +216,7 @@ class NoteCreate(BaseModel):
 
 class NoteUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=500)
-    content: str | None = Field(default=None, min_length=1)
+    content: str | None = None
     folder_id: int | None = None
     content_type: str | None = Field(default=None, max_length=20)
     keywords: list[str] | None = None

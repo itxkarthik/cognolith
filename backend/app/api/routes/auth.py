@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import jwt
+import segno
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -524,6 +525,9 @@ class TwoFactorDisable(PasswordConfirmation, TwoFactorCode):
 class TwoFactorSetupResponse(BaseModel):
     secret: str
     otpauth_uri: str
+    # The otpauth link as a QR code (an SVG data URI) for a phone's authenticator to scan.
+    # Drawn here, so the secret never goes to a third-party QR service.
+    qr_svg: str
 
 
 class RecoveryCodes(BaseModel):
@@ -555,7 +559,10 @@ def two_factor_setup(
     """A new secret for the authenticator app. 2FA turns on once /enable gets a code."""
     _limit_secret_checks(current_user)
     setup = two_factor_service.start_setup(session, current_user, body.password)
-    return TwoFactorSetupResponse(secret=setup.secret, otpauth_uri=setup.otpauth_uri)
+    qr_svg = segno.make(setup.otpauth_uri, error="m").svg_data_uri(scale=4, border=2)
+    return TwoFactorSetupResponse(
+        secret=setup.secret, otpauth_uri=setup.otpauth_uri, qr_svg=qr_svg
+    )
 
 
 @router.post(path="/auth/2fa/enable", response_model=RecoveryCodes)

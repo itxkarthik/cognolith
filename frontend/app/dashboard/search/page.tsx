@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
-import { globalSearch, type SearchEntityType } from "@/lib/api/search";
+import { globalSearch, searchErrorMessage, type SearchEntityType } from "@/lib/api/search";
 import { SearchBar } from "@/components/features/search/SearchBar";
 import { SearchFilters } from "@/components/features/search/SearchFilters";
 import { SearchResults } from "@/components/features/search/SearchResults";
@@ -24,6 +24,8 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // False when the server had no embedding model: results are title and text matches only
+  const [semanticAvailable, setSemanticAvailable] = useState(true);
 
   const performSearch = useCallback(
     async (searchQuery: string, targetPage: number, entityTypes: SearchEntityType[]) => {
@@ -43,8 +45,11 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
         setResults(response.results);
         setTotal(response.total);
         setPage(response.page);
-      } catch (error) {
-        setError(error instanceof Error ? error.message : "Failed to perform search.");
+        setSemanticAvailable(response.semantic_available !== false);
+      } catch (caught) {
+        setResults([]);
+        setTotal(0);
+        setError(searchErrorMessage(caught));
       } finally {
         setIsLoading(false);
       }
@@ -126,9 +131,18 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
         </button>
       </div>
 
-      {error ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p> : null}
-
-      <SearchResults query={query} results={results} total={total} isLoading={isLoading} />
+      {error ? (
+        <p role="alert" className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p>
+      ) : (
+        <>
+          {!semanticAvailable && !isLoading ? (
+            <p className="rounded-sm border border-border bg-muted p-3 text-sm text-muted-foreground">
+              Search by meaning isn&apos;t available right now, so these are title and text matches only.
+            </p>
+          ) : null}
+          <SearchResults query={query} results={results} total={total} isLoading={isLoading} />
+        </>
+      )}
 
       {total > pageSize ? (
         <div className="flex items-center gap-2">

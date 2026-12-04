@@ -1,4 +1,4 @@
-import { apiClient } from "@/lib/api/client";
+import { apiClient, APIRequestError } from "@/lib/api/client";
 import type { SearchResponse } from "@/types";
 
 export type SearchEntityType = "document" | "note" | "chat";
@@ -41,4 +41,16 @@ export async function globalSearch(params: GlobalSearchParams): Promise<SearchRe
 	});
 
 	return response.data;
+}
+
+/**
+ * What to tell the reader when a search fails. The server's own words when they help
+ * (offline, a bad query); otherwise a plain "not available", keeping any request ID.
+ */
+export function searchErrorMessage(error: unknown): string {
+	if (error instanceof APIRequestError && error.statusCode !== undefined && error.statusCode < 500) {
+		return error.message;
+	}
+	const requestId = error instanceof APIRequestError && error.requestId ? ` (Request ID: ${error.requestId})` : "";
+	return `Search isn't available right now. Try again in a moment.${requestId}`;
 }

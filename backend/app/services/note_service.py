@@ -111,6 +111,7 @@ def create_note(*, session: Session, current_user: User, payload: NoteCreate) ->
         _apply_wiki_links(
             session=session, current_user=current_user, source_note=note, content=clean_content
         )
+        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -271,6 +272,8 @@ def update_note(
         document_id=update_data.get("linked_document_id"),
     )
 
+    # Autosave sends the title every time: only a real rename re-points incoming [[links]]
+    old_title = note.title
     if _should_snapshot(session=session, note=note, update_data=update_data, force=force_snapshot):
         _create_version_snapshot(session=session, note=note)
         note.version = (note.version or 1) + 1
@@ -314,6 +317,8 @@ def update_note(
         _apply_wiki_links(
             session=session, current_user=current_user, source_note=note, content=note.content
         )
+    if note.title.casefold() != old_title.casefold():
+        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
 
     # Snapshot, pruning, relationships and update commit together, so a failed update
     # leaves nothing half-applied
@@ -839,6 +844,47 @@ def _apply_wiki_links(
             added += 1
 
     return added, removed
+
+
+def _apply_incoming_wiki_links(*, session: Session, user_id: int, target_note: Notes) -> None:
+    """Point other notes' [[Title]] links at a note created or renamed after they were written.
+
+    _apply_wiki_links only runs when the linking note is saved, so without this a link
+    written before its target existed (or to the target's new name) stayed unresolved.
+    """
+    title = target_note.title.casefold()
+    # One link per note pair, of any type: a "related" link already connects the pair
+    links = {
+        link.source_note_id: link
+        for link in session.exec(
+            select(NoteLinks).where(NoteLinks.target_note_id == target_note.id)
+        ).all()
+    }
+    # Only notes that mention the title, or link here now, can change: an import of N
+    # notes doesn't parse the whole vault N times.
+    # shortcut: SQL lower() is not casefold() ("ß" vs "ss"), so such a link is missed until
+    # its note is saved again; fine for a personal vault.
+    sources = session.exec(
+        select(Notes).where(
+            Notes.user_id == user_id,
+            Notes.id != target_note.id,
+            col(Notes.is_deleted).is_not(True),
+            or_(contains_ignoring_case(Notes.content, target_note.title), col(Notes.id).in_(links)),
+        )
+    ).all()
+    for source in sources:
+        wants = title in {name.casefold() for name in extract_wiki_link_titles(source.content)}
+        link = links.get(source.id)
+        if wants and link is None:
+            session.add(
+                NoteLinks(
+                    source_note_id=source.id,
+                    target_note_id=target_note.id,
+                    link_type=NoteLinkType.referenced,
+                )
+            )
+        elif link is not None and link.link_type == NoteLinkType.referenced and not wants:
+            session.delete(link)  # renamed away from the title the source links to
 
 
 def rebuild_wiki_links(*, session: Session, current_user: User) -> tuple[int, int]:

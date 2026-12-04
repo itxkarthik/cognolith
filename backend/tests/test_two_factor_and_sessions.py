@@ -62,6 +62,8 @@ def _turn_on(client: TestClient) -> tuple[str, list[str]]:
     assert setup.status_code == 200, setup.text
     secret = setup.json()["secret"]
     assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
+    # A phone scans this: the link drawn as a QR code, with no outside QR service
+    assert setup.json()["qr_svg"].startswith("data:image/svg+xml")
     enabled = client.post(f"{API}/auth/2fa/enable", json={"code": _now_code(secret)})
     assert enabled.status_code == 200, enabled.text
     return secret, enabled.json()["recovery_codes"]
