@@ -21,6 +21,7 @@
   --subtle: rgba(22, 28, 26, 0.05);
   --field: #ffffff;
   --muted-solid: #eeede7;
+  --glass: rgba(255, 255, 255, 0.74);
   color-scheme: light;
 }
 
@@ -40,6 +41,7 @@
   --subtle: rgba(227, 226, 218, 0.06);
   --field: #1b2220;
   --muted-solid: #171d1b;
+  --glass: rgba(27, 34, 32, 0.72);
   color-scheme: dark;
 }
 
@@ -176,6 +178,15 @@
 
 .section-rule {
   border-top: 1px solid var(--hairline);
+}
+
+/* Frost is for floating layers only (phone tab bar, sheets, menus); panels stay flat */
+.glass-layer {
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
 
 ::selection {

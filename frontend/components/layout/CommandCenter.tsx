@@ -43,6 +43,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
+const OPEN_PALETTE_EVENT = "cognolith-open-palette";
+
+/** Opens the search and command palette, as Ctrl/Cmd+K does (the sidebar's search button). */
+export function openCommandPalette() {
+  window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
+}
+
 export function CommandCenter({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const router = useRouter();
   const [open, setOpen] = useState<"palette" | "capture" | "help" | null>(null);
@@ -83,8 +90,13 @@ export function CommandCenter({ onToggleSidebar }: { onToggleSidebar: () => void
       event.preventDefault();
       action();
     };
+    const onOpenPalette = () => setOpen("palette");
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+    };
   }, [newChat, onToggleSidebar, open, router]);
 
   const go = (href: string) => () => router.push(href);

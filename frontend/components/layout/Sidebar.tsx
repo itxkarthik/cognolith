@@ -2,147 +2,169 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useAuth } from "@/lib/hooks/useAuth";
 import {
-  LayoutDashboard,
-  Database,
   FileText,
-  NotebookPen,
+  Home,
+  LogOut,
   MessageSquare,
+  MoonStar,
+  PenLine,
   Search,
   Settings,
-  HelpCircle,
-  Plus,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Share2,
+  SunMedium,
   Trash2,
+  User,
+  type LucideIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui";
-import { cn } from "@/lib/utils/cn";
 
-const iconMap: Record<string, React.ReactNode> = {
-  dashboard: <LayoutDashboard className="h-4 w-4" />,
-  database: <Database className="h-4 w-4" />,
-  description: <FileText className="h-4 w-4" />,
-  note: <NotebookPen className="h-4 w-4" />,
-  smart_toy: <MessageSquare className="h-4 w-4" />,
-  search: <Search className="h-4 w-4" />,
-  settings: <Settings className="h-4 w-4" />,
-  help: <HelpCircle className="h-4 w-4" />,
-  trash: <Trash2 className="h-4 w-4" />,
-};
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { initials, useAccountActions } from "@/components/layout/AccountActions";
+import { openCommandPalette } from "@/components/layout/CommandCenter";
 
-const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/dashboard/knowledge-graph", label: "Knowledge Base", icon: "database" },
-  { href: "/dashboard/documents", label: "Documents", icon: "description" },
-  { href: "/dashboard/notes", label: "Notes", icon: "note" },
-  { href: "/dashboard/chat", label: "Chat Assistant", icon: "smart_toy" },
-  { href: "/dashboard/search", label: "Search", icon: "search" },
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+const MAIN_NAV: NavItem[] = [
+  { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/dashboard/notes", label: "Notes", icon: PenLine },
+  { href: "/dashboard/documents", label: "Documents", icon: FileText },
+  { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
+  { href: "/dashboard/knowledge-graph", label: "Graph", icon: Share2 },
 ];
 
-const secondaryNavItems = [
-  { href: "/dashboard/trash", label: "Trash", icon: "trash" },
-  { href: "/dashboard/settings", label: "Settings", icon: "settings" },
-  { href: "/dashboard/support", label: "Support", icon: "help" },
+const WORKSPACE_NAV: NavItem[] = [
+  { href: "/dashboard/trash", label: "Trash", icon: Trash2 },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
-interface NavItemProps {
-  item: { href: string; label: string; icon: string };
-  isActive: boolean;
-  expanded: boolean;
+export function isActiveRoute(pathname: string, href: string): boolean {
+  return href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavItem({ item, isActive, expanded }: NavItemProps) {
+function NavMenu({ items, pathname, label }: { items: NavItem[]; pathname: string; label: string }) {
   return (
-    <Link
-      href={item.href}
-      className={cn(
-        "flex h-10 items-center border text-sm transition-colors",
-        expanded ? "gap-2 px-3" : "justify-center px-0",
-        isActive
-          ? "border-border bg-accent text-foreground"
-          : "border-transparent text-muted-foreground hover:border-border hover:bg-muted"
-      )}
-      title={item.label}
-    >
-      <span className="shrink-0 text-muted-foreground">{iconMap[item.icon] || iconMap.dashboard}</span>
-      {expanded ? <span className="truncate">{item.label}</span> : null}
-    </Link>
+    <SidebarMenu aria-label={label}>
+      {items.map(({ href, label: itemLabel, icon: Icon }) => {
+        const active = isActiveRoute(pathname, href);
+        return (
+          <SidebarMenuItem key={href}>
+            <SidebarMenuButton asChild isActive={active} tooltip={itemLabel}>
+              <Link href={href} aria-current={active ? "page" : undefined}>
+                <Icon strokeWidth={1.75} aria-hidden="true" />
+                <span>{itemLabel}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
   );
 }
 
-interface SidebarProps {
-  expanded: boolean;
-  onToggle: () => void;
-}
-
-export function Sidebar({ expanded, onToggle }: SidebarProps) {
-  const pathname = usePathname();
-  const { user } = useAuth();
+function AccountMenu() {
+  const { user, mounted, isDark, toggleTheme, signOut, isSigningOut } = useAccountActions();
 
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-30 hidden h-full overflow-hidden border-r border-border bg-background transition-[width] duration-200 ease-out lg:flex lg:flex-col",
-        expanded ? "w-64" : "w-16"
-      )}
-    >
-      <div className={cn("border-b border-border", expanded ? "p-5" : "p-2")}>
-        <div className={cn("flex items-start", expanded ? "justify-between gap-3" : "justify-center")}>
-          <div className={cn("min-w-0", expanded ? "block" : "hidden")}>
-            <p className="truncate text-xs text-muted-foreground">Personal knowledge workspace</p>
-            <h1 className="mt-1 truncate text-base font-bold text-foreground">Cognolith</h1>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Notes, documents, chats, and graph relationships in one workspace.
-            </p>
-          </div>
-          {!expanded ? <h1 className="sr-only">Cognolith</h1> : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            onClick={onToggle}
-            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            className="shrink-0"
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" tooltip="Account" aria-label="Account menu" className="h-11">
+              <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-subtle font-mono text-[10.5px] font-medium text-foreground">
+                {initials(user?.full_name, user?.email)}
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate font-medium text-foreground">{user?.full_name || user?.email || "Account"}</span>
+                <span className="truncate font-mono text-[11px] text-mute">{user?.email}</span>
+              </span>
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-56">
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/settings">
+                <User aria-hidden="true" />
+                Profile and settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={toggleTheme}>
+              {mounted && isDark ? <SunMedium aria-hidden="true" /> : <MoonStar aria-hidden="true" />}
+              {mounted ? (isDark ? "Light theme" : "Dark theme") : "Switch theme"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => void signOut()}>
+              <LogOut aria-hidden="true" />
+              {isSigningOut ? "Signing out…" : "Sign out"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+/** Desktop navigation (shadcn Sidebar, "icon" collapse: a strip of icons when closed). */
+export function AppSidebar() {
+  const pathname = usePathname();
+
+  return (
+    <Sidebar collapsible="icon" variant="inset" className="border-r-0">
+      <SidebarHeader className="gap-4 pt-3.5">
+        <div className="flex items-center gap-2.5 px-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
+          <span
+            aria-hidden="true"
+            className="grid size-[22px] shrink-0 place-items-center rounded-md bg-sage font-mono text-xs font-semibold text-on-sage"
           >
-            {expanded ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
-          </Button>
+            C
+          </span>
+          <span className="flex-1 text-[13.5px] font-semibold group-data-[collapsible=icon]:sr-only">Cognolith</span>
+          <SidebarTrigger className="text-mute" aria-label="Toggle sidebar" />
         </div>
-      </div>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={openCommandPalette}
+              tooltip="Search (Ctrl K)"
+              aria-label="Search, Control K"
+              className="border border-border bg-panel text-mute"
+            >
+              <Search strokeWidth={1.75} aria-hidden="true" />
+              <span className="flex-1">Search</span>
+              <Kbd className="group-data-[collapsible=icon]:hidden">Ctrl K</Kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-      <div className={cn(expanded ? "p-4" : "p-2")}>
-        <Button asChild className="mb-4 w-full justify-center overflow-hidden" variant="default">
-          <Link href="/dashboard/notes?new=1" title="New note" aria-label="New note">
-            <Plus className="h-4 w-4" />
-            {expanded ? <span>New note</span> : null}
-          </Link>
-        </Button>
+      <SidebarContent>
+        <SidebarGroup>
+          <NavMenu items={MAIN_NAV} pathname={pathname} label="Main" />
+        </SidebarGroup>
+        <SidebarGroup className="mt-auto">
+          <NavMenu items={WORKSPACE_NAV} pathname={pathname} label="Workspace" />
+        </SidebarGroup>
+      </SidebarContent>
 
-        <nav className="space-y-1">
-          {navItems.map((item) => {
-            const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
-            return <NavItem key={item.href} item={item} isActive={isActive} expanded={expanded} />;
-          })}
-        </nav>
-      </div>
-
-      <div className={cn("mt-auto border-t border-border", expanded ? "p-4" : "p-2")}>
-        <nav className="space-y-1">
-          {secondaryNavItems.map((item) => {
-            const isActive = pathname === item.href;
-            return <NavItem key={item.href} item={item} isActive={isActive} expanded={expanded} />;
-          })}
-        </nav>
-
-        {expanded ? (
-          <div className="mt-4 border-t border-border pt-4 text-xs text-muted-foreground">
-            <p className="truncate">{user?.full_name ?? "User"}</p>
-            <p className="truncate">{user?.email ?? "No email"}</p>
-          </div>
-        ) : null}
-      </div>
-    </aside>
+      <SidebarFooter className="border-t border-border">
+        <AccountMenu />
+      </SidebarFooter>
+    </Sidebar>
   );
 }
