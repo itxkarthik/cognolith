@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* shadcn's radix-luma classes use data-checked; Radix itself sets data-state */
+@custom-variant data-checked (&[data-state="checked"]);
+@custom-variant data-unchecked (&[data-state="unchecked"]);
 
 /* Approved redesign (2026-12-01): green-black and bone, sage accent. See DESIGN.md. */
 :root {

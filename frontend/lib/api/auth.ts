@@ -215,3 +215,14 @@ export async function logout(): Promise<MessageResponse> {
 		});
 	}
 }
+
+/** Renames the signed-in user. */
+export async function updateMe(payload: { full_name: string }): Promise<User> {
+	const response = await apiClient.patch<User>("/users/me", payload);
+	return response.data;
+}
+
+/** Changes the password; the server signs out every other device. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+	await apiClient.patch("/users/me/password", { current_password: currentPassword, new_password: newPassword });
+}

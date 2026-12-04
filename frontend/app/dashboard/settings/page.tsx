@@ -1,146 +1,242 @@
 "use client";
 
+import { ArrowUpRight, PanelLeft } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { CheckCircle2, MailWarning, MoonStar, Monitor, ShieldCheck, Sparkles, SunMedium, UserCircle2 } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { toast } from "sonner";
 
-import { useAuth } from "@/lib/hooks/useAuth";
 import { AIModelSettings } from "@/components/features/settings/AIModelSettings";
 import { EmailChangeForm } from "@/components/features/settings/EmailChangeForm";
 import { GoogleDriveBackupSettings } from "@/components/features/settings/GoogleDriveBackupSettings";
-import { SecuritySettings } from "@/components/features/settings/SecuritySettings";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
+import { DevicesSettings, SecuritySettings } from "@/components/features/settings/SecuritySettings";
+import { SettingsGroup, SettingsRow, StatusPill } from "@/components/features/settings/SettingsRows";
+import { initials } from "@/components/layout/AccountActions";
+import { PagePanel } from "@/components/layout/PagePanel";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { updateMe } from "@/lib/api/auth";
+import { useAuth } from "@/lib/hooks/useAuth";
+import { cn } from "@/lib/utils/cn";
+import { useAuthStore } from "@/store/authStore";
 
-export default function SettingsPage() {
+const SECTIONS = [
+  { id: "profile", label: "Profile", group: "ACCOUNT" },
+  { id: "security", label: "Sign-in and security", group: "ACCOUNT" },
+  { id: "devices", label: "Devices", group: "ACCOUNT" },
+  { id: "appearance", label: "Appearance", group: "WORKSPACE" },
+  { id: "ai", label: "Local AI", group: "WORKSPACE" },
+  { id: "backup", label: "Backup and restore", group: "WORKSPACE" },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+const SHORTCUTS: [string, string][] = [
+  ["Command palette", "Ctrl K"],
+  ["Quick capture", "Ctrl Shift N  or  Q"],
+  ["New note", "N"],
+  ["New chat", "C"],
+  ["Search", "/"],
+  ["Toggle sidebar", "Ctrl B  or  ["],
+  ["All shortcuts", "?"],
+];
+
+function ProfileSection() {
   const { user } = useAuth();
-  const { theme, setTheme, resolvedTheme } = useTheme();
-  const currentTheme = theme === "system" ? resolvedTheme : theme;
+  const setUser = useAuthStore((state) => state.setUser);
+  const [name, setName] = useState(user?.full_name ?? "");
+  const [saving, setSaving] = useState(false);
+
+  const saveName = async () => {
+    const next = name.trim();
+    if (!next || next === (user?.full_name ?? "") || saving) return;
+    setSaving(true);
+    try {
+      setUser(await updateMe({ full_name: next }));
+      toast.success("Name saved");
+    } catch (caught) {
+      setName(user?.full_name ?? "");
+      toast.error(caught instanceof Error ? caught.message : "The name could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <Badge variant="outline">Profile and settings</Badge>
-        <h1 className="text-2xl font-bold text-foreground">Account preferences</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Keep your profile, theme, and workspace behavior aligned with how you work.
-        </p>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-        <Card className="border-border bg-card">
-          <CardHeader className="border-b border-border">
-            <CardTitle>Profile</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 py-5">
-            <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-sm border border-border bg-muted">
-                <UserCircle2 className="h-6 w-6 text-muted-foreground" />
-              </div>
-              <div className="min-w-0">
-                <p className="font-semibold text-foreground">{user?.full_name ?? "User"}</p>
-                <p className="text-sm text-muted-foreground">{user?.email ?? "No email on file"}</p>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Workspace name</p>
-                <div className="border border-border bg-muted px-3 py-2 text-sm text-foreground">Cognolith</div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Account status</p>
-                <div className="flex items-center gap-2 border border-border bg-muted px-3 py-2 text-sm text-foreground">
-                  {user?.is_verified ? <CheckCircle2 className="h-4 w-4" /> : <MailWarning className="h-4 w-4" />}
-                  {user?.is_verified ? "Email verified" : "Verification required"}
-                </div>
-              </div>
-            </div>
-
-            <EmailChangeForm />
-          </CardContent>
-        </Card>
-
-        <Card className="border-border bg-card">
-          <CardHeader className="border-b border-border">
-            <CardTitle>Appearance</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 py-5">
-            <p className="text-sm text-muted-foreground">Choose the display mode that fits your environment.</p>
-            <div className="grid grid-cols-3 gap-2">
-              <Button
-                variant={currentTheme === "light" ? "default" : "outline"}
-                className="justify-center"
-                onClick={() => setTheme("light")}
-              >
-                <SunMedium className="h-4 w-4" />
-                Light
-              </Button>
-              <Button
-                variant={currentTheme === "dark" ? "default" : "outline"}
-                className="justify-center"
-                onClick={() => setTheme("dark")}
-              >
-                <MoonStar className="h-4 w-4" />
-                Dark
-              </Button>
-              <Button
-                variant={theme === "system" ? "default" : "outline"}
-                className="justify-center"
-                onClick={() => setTheme("system")}
-              >
-                <Monitor className="h-4 w-4" />
-                System
-              </Button>
-            </div>
-            <div className="border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
-              Current theme: {theme === "system" ? `system (${currentTheme ?? "light"})` : currentTheme ?? "light"}
-            </div>
-          </CardContent>
-        </Card>
+    <>
+      <div className="flex items-center gap-4">
+        <span aria-hidden="true" className="grid size-14 shrink-0 place-items-center rounded-full bg-sage-soft font-mono text-lg font-medium text-sage">
+          {initials(user?.full_name, user?.email)}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-lg font-semibold tracking-[-0.01em]">{user?.full_name || user?.email}</span>
+          {user?.created_at ? (
+            <span className="font-mono text-xs text-mute">
+              Member since {new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(user.created_at))}
+            </span>
+          ) : null}
+        </div>
+        <StatusPill tone={user?.is_verified ? "sage" : "danger"} dot>
+          {user?.is_verified ? "Active" : "Unverified"}
+        </StatusPill>
       </div>
+      <SettingsGroup title="Profile">
+        <SettingsRow label="Display name" hint="Shown in the sidebar and on chat messages." htmlFor="display-name">
+          <Input
+            id="display-name"
+            value={name}
+            maxLength={255}
+            autoComplete="name"
+            disabled={saving}
+            onChange={(event) => setName(event.target.value)}
+            onBlur={() => void saveName()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+            className="h-[30px] w-full sm:w-64"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <EmailChangeForm />
+    </>
+  );
+}
 
-      <AIModelSettings />
-
-      <SecuritySettings />
-
-      <GoogleDriveBackupSettings />
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="border-border bg-card">
-          <CardHeader className="border-b border-border">
-            <CardTitle>Workspace behavior</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 py-5">
-            <div className="flex items-center gap-3 border border-border bg-muted px-3 py-3">
-              <Sparkles className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-sm font-medium text-foreground">Keep context visible</p>
-                <p className="text-xs text-muted-foreground">The dashboard keeps documents, notes, and chat together.</p>
-              </div>
+function AppearanceSection() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <>
+      <SettingsGroup title="Appearance">
+        <SettingsRow label="Theme" hint="System follows your computer's setting.">
+          <div role="group" aria-label="Theme" className="inline-flex rounded-[7px] border border-border bg-panel p-0.5">
+            {(["system", "light", "dark"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={theme === value}
+                onClick={() => setTheme(value)}
+                className={cn(
+                  "h-[26px] rounded-[5px] px-2.5 text-[12.5px] font-medium capitalize text-mute hover:text-foreground",
+                  theme === value && "bg-raised text-foreground shadow-[0_0_0_1px_var(--hairline)]"
+                )}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Shortcuts">
+        <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2.5 px-4 py-3.5">
+          {SHORTCUTS.map(([label, keys]) => (
+            <div key={label} className="contents">
+              <dt>{label}</dt>
+              <dd className="whitespace-pre text-right font-mono text-xs text-mute">{keys}</dd>
             </div>
-            <div className="flex items-center gap-3 border border-border bg-muted px-3 py-3">
-              <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <p className="text-sm font-medium text-foreground">Protected session</p>
-                <p className="text-xs text-muted-foreground">Logout and route guards keep the workspace private.</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+          ))}
+        </dl>
+      </SettingsGroup>
+    </>
+  );
+}
 
-        <Card className="border-border bg-card">
-          <CardHeader className="border-b border-border">
-            <CardTitle>Support</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 py-5">
-            <p className="text-sm text-muted-foreground">
-              Need help with sync, authentication, or document processing?
-            </p>
-            <Button asChild variant="outline" className="w-full justify-center">
-              <a href="/dashboard/support">Open support page</a>
+function SettingsContent() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const requested = params.get("section");
+  const section: SectionId = SECTIONS.some((item) => item.id === requested) ? (requested as SectionId) : "profile";
+  const [sectionsOpen, setSectionsOpen] = useState(true);
+  const title = SECTIONS.find((item) => item.id === section)!.label;
+  const go = (id: SectionId) => router.replace(`${pathname}?section=${id}`, { scroll: false });
+
+  // Section changes start at the top of the scroll area
+  useEffect(() => {
+    document.getElementById("settings-body")?.scrollTo({ top: 0 });
+  }, [section]);
+
+  return (
+    <PagePanel className="h-[calc(100dvh-6.5rem-env(safe-area-inset-bottom))] min-h-0 md:h-[calc(100dvh-1rem-2px)]">
+      <div className={cn("grid min-h-0 flex-1 grid-cols-1", sectionsOpen && "min-[900px]:grid-cols-[220px_minmax(0,1fr)]")}>
+        <nav aria-label="Settings sections" className={cn("hidden min-h-0 flex-col gap-0.5 border-r border-border px-2.5 pb-4", sectionsOpen && "min-[900px]:flex")}>
+          <div className="-mx-2.5 mb-2.5 flex h-12 shrink-0 items-center border-b border-border px-4">
+            <span className="text-[13.5px] font-semibold">Settings</span>
+          </div>
+          {SECTIONS.map((item, index) => (
+            <div key={item.id} className="contents">
+              {index === 0 || SECTIONS[index - 1].group !== item.group ? (
+                <span className={cn("px-2.5 pb-1 font-mono text-[11px] font-medium tracking-[0.02em] text-mute", index === 0 ? "pt-1" : "pt-3.5")}>{item.group}</span>
+              ) : null}
+              <button
+                type="button"
+                aria-current={section === item.id ? "page" : undefined}
+                onClick={() => go(item.id)}
+                className={cn("flex h-[30px] items-center rounded-md px-2.5 text-left font-medium text-mute hover:bg-subtle hover:text-foreground", section === item.id && "bg-subtle text-foreground")}
+              >
+                {item.label}
+              </button>
+            </div>
+          ))}
+          <div className="flex-1" />
+          <Link href="/dashboard/support" className="flex h-[30px] items-center gap-2 rounded-md px-2.5 font-medium text-mute hover:bg-subtle hover:text-foreground">
+            Support
+            <ArrowUpRight aria-hidden="true" className="size-3" strokeWidth={2} />
+          </Link>
+          <span className="px-2.5 py-1 font-mono text-xs text-mute">Self-hosted</span>
+        </nav>
+
+        <section aria-label={title} className="flex min-h-0 min-w-0 flex-col">
+          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background pl-4 pr-4 md:static md:h-12 md:bg-transparent md:pl-3 md:pr-5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden min-[900px]:inline-flex"
+              aria-label={sectionsOpen ? "Hide settings sections" : "Show settings sections"}
+              aria-expanded={sectionsOpen}
+              onClick={() => setSectionsOpen((open) => !open)}
+            >
+              <PanelLeft aria-hidden="true" strokeWidth={1.75} />
             </Button>
-          </CardContent>
-        </Card>
+            <h1 className="flex-1 truncate text-[17px] font-semibold md:text-[13.5px]">
+              <span className="min-[900px]:hidden">Settings</span>
+              <span className="max-[899px]:hidden">{title}</span>
+            </h1>
+            <span className="font-mono text-xs text-mute max-sm:hidden">Changes save as you go</span>
+          </header>
+          {/* Phones: sections as a scrolling tab row */}
+          <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3 py-2 min-[900px]:hidden">
+            {SECTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={section === item.id ? "page" : undefined}
+                onClick={() => go(item.id)}
+                className={cn("h-8 shrink-0 rounded-md px-3 font-medium text-mute", section === item.id && "bg-subtle text-foreground")}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+          <div id="settings-body" className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex w-full max-w-[720px] flex-col gap-7 px-4 pb-10 pt-6 md:px-8 md:pt-7">
+              {section === "profile" ? <ProfileSection /> : null}
+              {section === "security" ? <SecuritySettings /> : null}
+              {section === "devices" ? <DevicesSettings /> : null}
+              {section === "appearance" ? <AppearanceSection /> : null}
+              {section === "ai" ? <AIModelSettings /> : null}
+              {section === "backup" ? <GoogleDriveBackupSettings /> : null}
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
+    </PagePanel>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={null}>
+      <SettingsContent />
+    </Suspense>
   );
 }
