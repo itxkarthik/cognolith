@@ -169,7 +169,7 @@ export default function DashboardPage() {
             <Button
               variant="ghost"
               size="icon"
-              className="hidden min-[1100px]:inline-flex"
+              className="hidden wide:inline-flex"
               aria-label={askOpen ? "Hide the ask pane" : "Show the ask pane"}
               aria-expanded={askOpen}
               onClick={() => setAskOpen((open) => !open)}
@@ -226,17 +226,17 @@ export default function DashboardPage() {
       <div
         className={cn(
           "grid flex-1 grid-cols-1 transition-[grid-template-columns] duration-200",
-          askOpen && "min-[1100px]:grid-cols-[minmax(0,1fr)_360px]"
+          askOpen && "wide:grid-cols-[minmax(0,1fr)_360px]"
         )}
       >
-        <div className="min-w-0 pb-6 min-[1100px]:border-r min-[1100px]:border-border">
+        <div className="min-w-0 pb-6 wide:border-r wide:border-border">
           <RecentNotes notes={notes} folders={data.folders} isLoading={isLoading} error={data.notesError} onRetry={reload} />
           <RecentDocuments documents={documents} isLoading={isLoading} error={data.documentsError} onRetry={reload} />
         </div>
         <AskPane
           readiness={data.readiness}
           suggestions={suggestions}
-          className={cn("border-t border-border min-[1100px]:border-t-0", !askOpen && "min-[1100px]:hidden")}
+          className={cn("border-t border-border wide:border-t-0", !askOpen && "wide:hidden")}
         />
       </div>
     </PagePanel>

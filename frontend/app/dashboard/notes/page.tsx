@@ -1,13 +1,23 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Clock3, FileText, FolderOpen, Tags } from "lucide-react";
+import { Check, ChevronLeft, Download, History, Info, LayoutTemplate, MoreHorizontal, PanelLeft, PanelRight, Plus, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { NoteDetails } from "@/components/features/notes/NoteDetails";
 import { NoteEditor } from "@/components/features/notes/NoteEditor";
 import { NoteHistory } from "@/components/features/notes/NoteHistory";
-import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
-import { Separator } from "@/components/ui";
+import { NoteListPane } from "@/components/features/notes/NoteListPane";
+import { PagePanel } from "@/components/layout/PagePanel";
+import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useTextPrompt } from "@/components/ui/text-prompt";
 import { toast } from "sonner";
 
@@ -32,6 +42,7 @@ import {
 import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
+import { cn } from "@/lib/utils/cn";
 import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
   ensureMarkdown,
@@ -42,15 +53,6 @@ import {
 import { localIsoDate } from "@/lib/utils/dates";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
 import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
-
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
 
 type DraftState = {
   title: string;
@@ -80,6 +82,10 @@ function draftFromNote(note: NoteResponse): DraftState {
     content: ensureMarkdown(note.content || "", note.content_type),
     tagIds: note.tag_ids ?? [],
   };
+}
+
+function sameDraft(a: DraftState, b: DraftState): boolean {
+  return a.title === b.title && a.content === b.content && a.tagIds.length === b.tagIds.length && a.tagIds.every((id, index) => id === b.tagIds[index]);
 }
 
 function draftFromConflict(draft: NoteDraftUpdate, latest: NoteResponse): DraftState {
@@ -113,9 +119,9 @@ function NotesWorkspace() {
   const searchParams = useSearchParams();
   const requestedNote = searchParams.get("note");
   const wantsNewNote = searchParams.get("new") === "1";
+  const requestedFolder = searchParams.get("folder");
   const {
     notes,
-    total,
     selectedNote,
     folders,
     tags,
@@ -147,10 +153,16 @@ function NotesWorkspace() {
   const [draftsByNoteId, setDraftsByNoteId] = useState<Record<number, DraftState>>({});
   const [isCreatingNote, setIsCreatingNote] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
+  // Phones show one pane at a time: the list, or the open note
+  const [phoneView, setPhoneView] = useState<"list" | "editor">(requestedNote || wantsNewNote ? "editor" : "list");
   const [fetchedVaultNotes, setFetchedVaultNotes] = useState<NoteResponse[]>([]);
   const [isVaultLoading, setIsVaultLoading] = useState(false);
   const handledNewNoteQueryRef = useRef(false);
   const deletingNoteIdsRef = useRef<Set<number>>(new Set());
+  const savedNoteIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     if (isLoading || !requestedNote) return;
@@ -160,6 +172,15 @@ function NotesWorkspace() {
     if (!Number.isInteger(noteId) || noteId <= 0) return;
     queueMicrotask(() => void fetchNoteById(noteId));
   }, [fetchNoteById, isLoading, requestedNote]);
+
+  // The sidebar's folder links arrive as ?folder=<id>
+  useEffect(() => {
+    if (!requestedFolder) return;
+    window.history.replaceState(null, "", "/dashboard/notes");
+    const folderId = Number(requestedFolder);
+    if (!Number.isInteger(folderId) || folderId <= 0) return;
+    setFolderFilter(folderId);
+  }, [requestedFolder, setFolderFilter]);
 
   const draft = useMemo(() => {
     if (!selectedNote) {
@@ -220,6 +241,10 @@ function NotesWorkspace() {
     async (value: DraftState) => {
       if (!selectedNote) return;
       if (deletingNoteIdsRef.current.has(selectedNote.id)) return;
+      // Opening a note changes the autosaved value without an edit; don't save (and re-date) an untouched note.
+      // Once a note has been saved here, always save, so reverting an edit (maybe queued offline) is saved too.
+      if (!savedNoteIdsRef.current.has(selectedNote.id) && sameDraft(value, draftFromNote(selectedNote))) return;
+      savedNoteIdsRef.current.add(selectedNote.id);
 
       await saveNoteDraft(selectedNote.id, draftUpdate(value, selectedNote));
     },
@@ -649,107 +674,247 @@ function NotesWorkspace() {
     []
   );
 
-  return (
-    <div className="space-y-3">
-      {promptDialog}
-      {error ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null}
+  const selectNote = (note: NoteResponse) => {
+    setFolderFilter(note.folder_id ?? null);
+    setSelectedNote(note);
+    setPhoneView("editor");
+  };
 
-      <section className="overflow-hidden border border-border bg-background">
-        <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col xl:grid xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)_300px]">
-        <NoteSidebar
+  const listTitle =
+    filters.folderId === null ? "All notes" : (folders.find((folder) => folder.id === filters.folderId)?.name ?? "Folder");
+
+  const saveState = hasConflict ? (
+    <span className="text-warn">Not saved</span>
+  ) : autoSaveError ? (
+    <span className="text-danger">{autoSaveError}</span>
+  ) : isSavingState ? (
+    "Saving…"
+  ) : lastSavedAt ? (
+    <>
+      <Check className="size-3" aria-hidden="true" />
+      Saved
+    </>
+  ) : null;
+
+  const details = selectedNote ? (
+    <NoteDetails
+      note={selectedNote}
+      title={draft.title}
+      folderName={selectedFolderName}
+      wordCount={wordCount}
+      headings={headings}
+      linkTitles={wikiLinkTitles}
+      linkedNotes={linkedNotes}
+      backlinks={backlinks}
+      onSelectNote={(note) => {
+        setDetailsSheetOpen(false);
+        selectLinkedNote(note);
+      }}
+      onNavigateHeading={(offset) => {
+        setDetailsSheetOpen(false);
+        navigateToHeading(offset);
+      }}
+      className="h-full"
+    />
+  ) : null;
+
+  return (
+    <PagePanel className="md:h-[calc(100dvh-1rem-2px)]">
+      {promptDialog}
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 grid-cols-1 transition-[grid-template-columns] duration-200",
+          listOpen ? "md:grid-cols-[260px_minmax(0,1fr)]" : "md:grid-cols-[0_minmax(0,1fr)]",
+          listOpen && detailsOpen && "wide:grid-cols-[288px_minmax(0,1fr)_280px]",
+          listOpen && !detailsOpen && "wide:grid-cols-[288px_minmax(0,1fr)_0]",
+          !listOpen && detailsOpen && "wide:grid-cols-[0_minmax(0,1fr)_280px]",
+          !listOpen && !detailsOpen && "wide:grid-cols-[0_minmax(0,1fr)_0]"
+        )}
+      >
+        <NoteListPane
+          title={listTitle}
           folders={folders}
-          notes={treeNotes}
+          notes={notes}
           tags={tags}
+          isLoading={isLoading || isVaultLoading}
           selectedFolderId={filters.folderId}
           selectedNoteId={selectedNote?.id ?? null}
           selectedTagId={filters.tagId}
+          hasSelectedNote={Boolean(selectedNote)}
           search={filters.search}
-          total={treeNotes.length || total}
+          templates={templates}
+          dailySettings={dailySettings}
           onSearchChange={setSearch}
           onSelectFolder={setFolderFilter}
-          onSelectNote={(note) => {
-            setFolderFilter(note.folder_id ?? null);
-            setSelectedNote(note);
-          }}
+          onSelectNote={selectNote}
           onSelectTag={setTagFilter}
-          onCreateFolder={(parentFolderId) => {
-            void handleCreateFolder(parentFolderId);
-          }}
-          onCreateNote={(folderId) => {
-            void handleCreateNote(folderId ?? null);
-          }}
-          onCreateTag={async () => {
-            const name = await ask({ title: "New tag", label: "Tag name", confirmLabel: "Create" });
-            if (!name) return;
-            void createTag({ name, color: "#a1a1aa" });
-          }}
+          onCreateNote={() => void handleCreateNote(filters.folderId)}
+          onCreateFolder={(parentFolderId) => void handleCreateFolder(parentFolderId)}
           onRenameFolder={handleRenameFolder}
           onMoveFolder={handleMoveFolder}
           onDeleteFolder={handleDeleteFolder}
+          onCreateTag={async () => {
+            const name = await ask({ title: "New tag", label: "Tag name", confirmLabel: "Create" });
+            if (!name) return;
+            void createTag({ name, color: "#8c9590" });
+          }}
           onRenameTag={handleRenameTag}
           onRecolorTag={handleRecolorTag}
           onMergeTag={handleMergeTag}
           onDeleteTag={handleDeleteTag}
-          onExport={(scope) => void handleExport(scope)}
-          onImport={handleImport}
-          templates={templates}
-          dailySettings={dailySettings}
           onOpenToday={handleOpenToday}
           onUseTemplate={handleUseTemplate}
           onSaveAsTemplate={handleSaveAsTemplate}
           onDeleteTemplate={handleDeleteTemplate}
           onSetDailyTemplate={(templateId) => changeDailySettings({ template_id: templateId })}
           onSetDailyFolder={(folderId) => changeDailySettings({ folder_id: folderId })}
+          onExport={(scope) => void handleExport(scope)}
+          onImport={handleImport}
+          className={cn(
+            "min-h-[calc(100dvh-7rem)] md:min-h-0 md:border-r md:border-border",
+            phoneView === "editor" && "max-md:hidden",
+            !listOpen && "md:invisible md:border-r-0"
+          )}
         />
 
-        <div className="relative min-h-0 border-border bg-background 2xl:border-r">
-          {(isLoading || isVaultLoading || isCreatingNote) && !selectedNote ? (
-            <div className="absolute inset-x-0 top-0 z-10 border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">
-              Loading vault...
-            </div>
+        <section
+          aria-label="Editor"
+          className={cn("flex min-h-0 min-w-0 flex-col bg-raised", phoneView === "list" && "max-md:hidden")}
+        >
+          <div className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1.5 border-b border-border bg-raised pl-1.5 pr-2 md:static md:h-12 md:pl-3 md:pr-3">
+            <Button variant="ghost" size="icon-lg" className="md:hidden" aria-label="Back to notes" onClick={() => setPhoneView("list")}>
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="hidden text-mute md:inline-flex"
+              aria-label={listOpen ? "Hide the note list" : "Show the note list"}
+              aria-expanded={listOpen}
+              onClick={() => setListOpen((open) => !open)}
+            >
+              <PanelLeft strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+            <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-mute">
+              <span className="hidden truncate md:inline">{selectedFolderName}</span>
+              <span aria-hidden="true" className="hidden md:inline">
+                /
+              </span>
+              <span className="truncate text-foreground">{selectedNote ? draft.title || "Untitled" : "No note open"}</span>
+            </nav>
+            {saveState ? (
+              <span role="status" className="hidden items-center gap-1.5 font-mono text-[11.5px] text-mute sm:inline-flex">
+                {saveState}
+              </span>
+            ) : null}
+            {selectedNote ? (
+              <>
+                <Button variant="outline" className="hidden sm:inline-flex" onClick={() => setIsHistoryOpen(true)}>
+                  <History aria-hidden="true" />
+                  History
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="hidden text-mute wide:inline-flex"
+                  aria-label={detailsOpen ? "Hide details" : "Show details"}
+                  aria-expanded={detailsOpen}
+                  onClick={() => setDetailsOpen((open) => !open)}
+                >
+                  <PanelRight strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-lg"
+                  className="text-mute md:size-7 wide:hidden"
+                  aria-label="Note details"
+                  onClick={() => setDetailsSheetOpen(true)}
+                >
+                  <Info strokeWidth={1.75} aria-hidden="true" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-lg" className="text-mute md:size-7" aria-label="More actions">
+                      <MoreHorizontal strokeWidth={1.75} aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem className="sm:hidden" onSelect={() => setIsHistoryOpen(true)}>
+                      <History aria-hidden="true" />
+                      History
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void handleExport("note")}>
+                      <Download aria-hidden="true" />
+                      Export as Markdown
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void handleSaveAsTemplate()}>
+                      <LayoutTemplate aria-hidden="true" />
+                      Save as template
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" disabled={isDeleting} onSelect={() => void handleDeleteSelected()}>
+                      <Trash2 aria-hidden="true" />
+                      {isDeleting ? "Moving to trash…" : "Move to trash"}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            ) : null}
+          </div>
+
+          {error ? (
+            <p role="alert" className="flex items-center gap-3 border-b border-danger/30 bg-danger/10 px-5 py-2 text-danger">
+              <span className="flex-1">{error}</span>
+              <button type="button" onClick={clearError} className="font-medium underline-offset-2 hover:underline">
+                Dismiss
+              </button>
+            </p>
           ) : null}
 
           {hasConflict ? (
-            <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-2 text-xs text-foreground">
-              <span className="flex-1">This note was changed in another tab or device. Your latest edits are not saved.</span>
-              <button type="button" onClick={() => void handleLoadLatest()} className="rounded-sm border border-border bg-background px-2 py-1 hover:bg-muted">
+            <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-warn/30 bg-warn/10 px-5 py-2">
+              <span className="flex-1">This note changed in another tab or device. Your latest edits are not saved.</span>
+              <Button variant="outline" size="sm" onClick={() => void handleLoadLatest()}>
                 Load latest
-              </button>
-              <button type="button" onClick={() => void handleKeepMine()} className="rounded-sm border border-border bg-background px-2 py-1 hover:bg-muted">
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void handleKeepMine()}>
                 Keep mine
-              </button>
+              </Button>
             </div>
           ) : null}
 
-          <NoteEditor
-            note={selectedNote}
-            title={draft.title}
-            content={draft.content}
-            selectedTagIds={draft.tagIds}
-            tags={tags}
-            isSaving={isSavingState}
-            lastSavedAt={lastSavedAt}
-            autoSaveError={hasConflict ? null : autoSaveError}
-            onTitleChange={(title) => {
-              setDraftForSelectedNote((prev) => ({ ...prev, title }));
-            }}
-            onContentChange={(content) => {
-              setDraftForSelectedNote((prev) => ({ ...prev, content }));
-            }}
-            onToggleTag={(tagId) => {
-              setDraftForSelectedNote((prev) => {
-                const exists = prev.tagIds.includes(tagId);
-                return {
-                  ...prev,
-                  tagIds: exists ? prev.tagIds.filter((id) => id !== tagId) : [...prev.tagIds, tagId],
-                };
-              });
-            }}
-            onDelete={handleDeleteSelected}
-            onOpenHistory={() => setIsHistoryOpen(true)}
-            isDeleting={isDeleting}
-            className="min-h-0 border-0 xl:flex xl:h-full xl:flex-col"
-          />
+          <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-4 pb-8 pt-6 md:px-10 md:pt-11">
+            {selectedNote ? (
+              <NoteEditor
+                note={selectedNote}
+                title={draft.title}
+                content={draft.content}
+                selectedTagIds={draft.tagIds}
+                tags={tags}
+                wordCount={wordCount}
+                onTitleChange={(title) => setDraftForSelectedNote((prev) => ({ ...prev, title }))}
+                onContentChange={(content) => setDraftForSelectedNote((prev) => ({ ...prev, content }))}
+                onToggleTag={(tagId) =>
+                  setDraftForSelectedNote((prev) => ({
+                    ...prev,
+                    tagIds: prev.tagIds.includes(tagId) ? prev.tagIds.filter((id) => id !== tagId) : [...prev.tagIds, tagId],
+                  }))
+                }
+              />
+            ) : (
+              <div className="flex max-w-sm flex-col items-center gap-3 self-center text-center text-mute">
+                <p>
+                  {isLoading || isVaultLoading || isCreatingNote ? "Opening your notes…" : "Pick a note from the list, or start a new one."}
+                </p>
+                {!(isLoading || isVaultLoading || isCreatingNote) ? (
+                  <Button onClick={() => void handleCreateNote(filters.folderId)}>
+                    <Plus aria-hidden="true" />
+                    New note
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
           {selectedNote ? (
             <NoteHistory
               noteId={selectedNote.id}
@@ -761,123 +926,21 @@ function NotesWorkspace() {
               onRestore={handleRestoreVersion}
             />
           ) : null}
+        </section>
+
+        <div className={cn("hidden min-h-0 min-w-0 wide:block", detailsOpen ? "border-l border-border" : "invisible")}>
+          {details}
         </div>
-
-        <aside className="min-h-0 border-t border-border bg-background xl:col-span-2 2xl:col-span-1 2xl:border-l 2xl:border-t-0">
-          <div className="border-b border-border p-3">
-            <p className="text-xs text-muted-foreground">OUTLINE</p>
-            <h2 className="mt-1 line-clamp-1 text-sm font-bold text-foreground">{selectedNote?.title ?? "No note selected"}</h2>
-          </div>
-
-          <div className="space-y-4 p-3">
-            <section className="space-y-2 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2 text-foreground">
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span>{selectedFolderName}</span>
-              </div>
-              {selectedNote ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <Clock3 className="h-3.5 w-3.5" />
-                    <span>Updated {formatDateTime(selectedNote.updated_at)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Tags className="h-3.5 w-3.5" />
-                    <span>{draft.tagIds.length} {draft.tagIds.length === 1 ? "tag" : "tags"}</span>
-                  </div>
-                </>
-              ) : null}
-            </section>
-
-            <Separator />
-
-            <section>
-              <p className="mb-2 text-xs text-muted-foreground">HEADINGS</p>
-              {headings.length > 0 ? (
-                <nav className="space-y-1">
-                  {headings.map((heading) => (
-                    <button
-                      key={heading.id}
-                      type="button"
-                      onClick={() => navigateToHeading(heading.offset)}
-                      className="flex w-full items-center gap-1 truncate border-l border-border py-1 pr-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                      style={{ paddingLeft: `${(heading.level - 1) * 14 + 8}px` }}
-                      title={heading.title}
-                    >
-                      {heading.level === 1 ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                      <span className="truncate">{heading.title}</span>
-                    </button>
-                  ))}
-                </nav>
-              ) : (
-                <p className="border border-border bg-muted p-3 text-xs text-muted-foreground">
-                  Add headings to build note navigation.
-                </p>
-              )}
-            </section>
-
-            <Separator />
-
-            <section>
-              <p className="mb-2 text-xs text-muted-foreground">LINKS</p>
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {wikiLinkTitles.length > 0 ? wikiLinkTitles.map((title) => {
-                  const linkedNote = linkedNotes.find(
-                    (note) => note.title.toLocaleLowerCase() === title.toLocaleLowerCase()
-                  );
-                  return linkedNote ? (
-                    <button
-                      key={title}
-                      type="button"
-                      onClick={() => selectLinkedNote(linkedNote)}
-                      className="flex w-full items-center gap-2 border-l border-border px-2 py-1 text-left hover:bg-muted hover:text-foreground"
-                    >
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{linkedNote.title}</span>
-                    </button>
-                  ) : (
-                    <div key={title} className="flex items-center gap-2 border-l border-border px-2 py-1 opacity-60">
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{title}</span>
-                    </div>
-                  );
-                }) : (
-                  <div className="flex items-center gap-2 border-l border-border px-2 py-1">
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>No outgoing links</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-2 border-l border-border px-2 py-1">
-                  <FileText className="h-3.5 w-3.5" />
-                  <span>{wordCount ? `${wordCount} ${wordCount === 1 ? "word" : "words"}` : "Empty note"}</span>
-                </div>
-              </div>
-            </section>
-
-            <Separator />
-
-            <section>
-              <p className="mb-2 text-xs text-muted-foreground">BACKLINKS</p>
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {backlinks.length > 0 ? backlinks.map((note) => (
-                  <button
-                    key={note.id}
-                    type="button"
-                    onClick={() => selectLinkedNote(note)}
-                    className="flex w-full items-center gap-2 border-l border-border px-2 py-1 text-left hover:bg-muted hover:text-foreground"
-                  >
-                    <FileText className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{note.title}</span>
-                  </button>
-                )) : (
-                  <p className="border-l border-border px-2 py-1">No backlinks</p>
-                )}
-              </div>
-            </section>
-          </div>
-        </aside>
       </div>
-      </section>
-    </div>
+
+      {/* Below 1100px the details pane becomes a bottom sheet, as on the phone board */}
+      <Drawer open={detailsSheetOpen} onOpenChange={setDetailsSheetOpen}>
+        <DrawerContent>
+          <DrawerTitle className="sr-only">Note details</DrawerTitle>
+          <DrawerDescription className="sr-only">Folder, dates, links and backlinks for this note.</DrawerDescription>
+          <div className="min-h-0 overflow-y-auto">{details}</div>
+        </DrawerContent>
+      </Drawer>
+    </PagePanel>
   );
 }

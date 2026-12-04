@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import {
   FileText,
   Home,
   LogOut,
   MessageSquare,
   MoonStar,
+  Plus,
   PenLine,
   Search,
   Settings,
@@ -31,6 +34,8 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -39,6 +44,9 @@ import {
 } from "@/components/ui/sidebar";
 import { initials, useAccountActions } from "@/components/layout/AccountActions";
 import { openCommandPalette } from "@/components/layout/CommandCenter";
+import { useTextPrompt } from "@/components/ui/text-prompt";
+import { useNoteStore } from "@/store/noteStore";
+import type { NoteFolder } from "@/types";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -76,6 +84,83 @@ function NavMenu({ items, pathname, label }: { items: NavItem[]; pathname: strin
         );
       })}
     </SidebarMenu>
+  );
+}
+
+/** Folders in tree order, each with its depth, so nesting reads as indentation. */
+export function flattenFolders(folders: NoteFolder[]): { folder: NoteFolder; depth: number }[] {
+  const children = new Map<number | null, NoteFolder[]>();
+  for (const folder of folders) {
+    const parent = folders.some((other) => other.id === folder.parent_folder_id) ? (folder.parent_folder_id ?? null) : null;
+    children.set(parent, [...(children.get(parent) ?? []), folder]);
+  }
+  const out: { folder: NoteFolder; depth: number }[] = [];
+  const walk = (parent: number | null, depth: number) => {
+    for (const folder of [...(children.get(parent) ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
+      out.push({ folder, depth });
+      walk(folder.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
+function FolderNav({ pathname }: { pathname: string }) {
+  const router = useRouter();
+  const folders = useNoteStore((state) => state.folders);
+  const activeFolderId = useNoteStore((state) => state.filters.folderId);
+  const fetchFolders = useNoteStore((state) => state.fetchFolders);
+  const createFolder = useNoteStore((state) => state.createFolder);
+  const { ask, dialog } = useTextPrompt();
+  const rows = useMemo(() => flattenFolders(folders), [folders]);
+  const onNotes = isActiveRoute(pathname, "/dashboard/notes");
+
+  useEffect(() => {
+    void fetchFolders();
+  }, [fetchFolders]);
+
+  const newFolder = async () => {
+    const name = await ask({ title: "New folder", label: "Folder name", confirmLabel: "Create" });
+    if (!name) return;
+    try {
+      const folder = await createFolder({ name });
+      router.push(`/dashboard/notes?folder=${folder.id}`);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The folder could not be created.");
+    }
+  };
+
+  return (
+    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      {dialog}
+      <SidebarGroupLabel className="font-mono text-[11px] font-medium tracking-[0.02em] text-mute">FOLDERS</SidebarGroupLabel>
+      <SidebarGroupAction aria-label="New folder" title="New folder" onClick={() => void newFolder()}>
+        <Plus aria-hidden="true" />
+      </SidebarGroupAction>
+      <SidebarMenu>
+        {rows.length === 0 ? (
+          <p className="px-2 py-1 text-mute">No folders yet</p>
+        ) : (
+          rows.map(({ folder, depth }) => {
+            const active = onNotes && activeFolderId === folder.id;
+            return (
+              <SidebarMenuItem key={folder.id}>
+                <SidebarMenuButton asChild isActive={active}>
+                  <Link
+                    href={`/dashboard/notes?folder=${folder.id}`}
+                    aria-current={active ? "page" : undefined}
+                    style={{ paddingLeft: `${depth * 12 + 8}px` }}
+                  >
+                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-[2px] ${active ? "bg-sage" : "bg-mute"}`} />
+                    <span className="truncate">{folder.name}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })
+        )}
+      </SidebarMenu>
+    </SidebarGroup>
   );
 }
 
@@ -157,6 +242,7 @@ export function AppSidebar() {
         <SidebarGroup>
           <NavMenu items={MAIN_NAV} pathname={pathname} label="Main" />
         </SidebarGroup>
+        <FolderNav pathname={pathname} />
         <SidebarGroup className="mt-auto">
           <NavMenu items={WORKSPACE_NAV} pathname={pathname} label="Workspace" />
         </SidebarGroup>

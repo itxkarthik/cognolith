@@ -88,6 +88,11 @@
   --sidebar-ring: var(--sage);
 }
 
+/* The approved design's side-pane breakpoint: details and ask panes show from here up */
+@theme {
+  --breakpoint-wide: 68.75rem;
+}
+
 @theme inline {
   --font-heading: var(--font-geist);
   --font-sans: var(--font-geist);
@@ -229,17 +234,12 @@
   background-color: var(--mute);
 }
 
-/* Phones: iOS Safari zooms the page into any field under 16px when it is focused,
-   and the editor's desktop padding leaves little room for text */
+/* Phones: iOS Safari zooms the page into any field under 16px when it is focused */
 @media (max-width: 767px) {
-  input,
+  input:not([data-large-text]),
   textarea,
   select,
   [contenteditable="true"] {
     font-size: 16px !important;
-  }
-
-  .cm-content {
-    padding: 12px !important;
   }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Bold, Code2, Heading2, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
@@ -35,7 +34,7 @@ function ToolbarButton({ label, onClick, children }: ToolbarButtonProps) {
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-background text-muted-foreground transition hover:bg-accent hover:text-foreground active:translate-y-px focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className="inline-grid h-7 min-w-7 place-items-center rounded-[5px] px-1.5 font-mono text-xs font-medium text-mute transition-colors hover:bg-subtle hover:text-foreground"
     >
       {children}
     </button>
@@ -63,6 +62,7 @@ export function MarkdownEditor({ value, onChange, editable = true, className }: 
           markdown(),
           history(),
           drawSelection(),
+          EditorView.lineWrapping,
           markdownLivePreview,
           keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
           placeholder("Start writing in Markdown..."),
@@ -133,34 +133,22 @@ export function MarkdownEditor({ value, onChange, editable = true, className }: 
   };
 
   return (
-    <div className={cn("overflow-hidden border border-border bg-background", className)}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2">
-        <ToolbarButton label="Heading" onClick={() => prefixLines("## ")}>
-          <Heading2 className="h-4 w-4" />
-        </ToolbarButton>
+    <div className={cn("flex flex-col gap-2", className)}>
+      <div role="toolbar" aria-label="Formatting" className="-ml-1.5 flex items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0">
+        <ToolbarButton label="Heading" onClick={() => prefixLines("## ")}>H2</ToolbarButton>
         <ToolbarButton label="Bold" onClick={() => replaceSelection("**", "**")}>
-          <Bold className="h-4 w-4" />
+          <span className="font-bold">B</span>
         </ToolbarButton>
         <ToolbarButton label="Italic" onClick={() => replaceSelection("*", "*")}>
-          <Italic className="h-4 w-4" />
+          <span className="italic">I</span>
         </ToolbarButton>
-        <div className="mx-1 h-6 w-px bg-border" />
-        <ToolbarButton label="Bullet list" onClick={() => prefixLines("- ")}>
-          <List className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton label="Numbered list" onClick={() => prefixLines("1. ")}>
-          <ListOrdered className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton label="Quote" onClick={() => prefixLines("> ")}>
-          <Quote className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton label="Code" onClick={() => replaceSelection("`", "`", "code")}>
-          <Code2 className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton label="Link note" onClick={() => replaceSelection("[[", "]]", "Note title")}>
-          <Link2 className="h-4 w-4" />
-        </ToolbarButton>
-        <span className="ml-auto hidden text-[10px] text-muted-foreground sm:inline">LIVE PREVIEW</span>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+        <ToolbarButton label="Bulleted list" onClick={() => prefixLines("- ")}>• list</ToolbarButton>
+        <ToolbarButton label="Numbered list" onClick={() => prefixLines("1. ")}>1. list</ToolbarButton>
+        <ToolbarButton label="Checklist" onClick={() => prefixLines("- [ ] ")}>[ ]</ToolbarButton>
+        <ToolbarButton label="Quote" onClick={() => prefixLines("> ")}>&gt;</ToolbarButton>
+        <ToolbarButton label="Code" onClick={() => replaceSelection("`", "`", "code")}>&lt;/&gt;</ToolbarButton>
+        <ToolbarButton label="Link to a note" onClick={() => replaceSelection("[[", "]]", "Note title")}>[[ ]]</ToolbarButton>
       </div>
       <div ref={hostRef} id="note-markdown-editor" />
     </div>
