@@ -8,6 +8,7 @@ import { NoteEditor } from "@/components/features/notes/NoteEditor";
 import { NoteHistory } from "@/components/features/notes/NoteHistory";
 import { NoteSidebar } from "@/components/features/notes/NoteSidebar";
 import { Separator } from "@/components/ui";
+import { useTextPrompt } from "@/components/ui/text-prompt";
 import { toast } from "sonner";
 
 import {
@@ -71,7 +72,7 @@ const EMPTY_DRAFT: DraftState = {
 function draftUpdate(value: DraftState, note: NoteResponse): NoteDraftUpdate {
   return {
     title: value.title.trim() || "Untitled note",
-    content: value.content.trim() || "Start writing...",
+    content: value.content,
     content_type: "markdown",
     tag_ids: value.tagIds,
     folder_id: note.folder_id ?? null,
@@ -111,6 +112,8 @@ export default function NotesPage() {
 }
 
 function NotesWorkspace() {
+  // Names and titles are asked in an in-app dialog, not the browser's prompt()
+  const { ask, dialog: promptDialog } = useTextPrompt();
   // Read as state, so a palette link to ?note= or ?new=1 works while this page is open
   const searchParams = useSearchParams();
   const requestedNote = searchParams.get("note");
@@ -243,7 +246,7 @@ function NotesWorkspace() {
     try {
       const created = await createNote({
         title: "Untitled note",
-        content: "Start writing...",
+        content: "",
         content_type: "markdown",
         folder_id: folderId,
         is_pinned: false,
@@ -272,13 +275,13 @@ function NotesWorkspace() {
 
   const handleCreateFolder = useCallback(
     async (parentFolderId?: number | null) => {
-      const name = window.prompt(parentFolderId ? "Subfolder name" : "Folder name");
-      if (!name?.trim()) return;
+      const name = await ask({ title: parentFolderId ? "New subfolder" : "New folder", label: "Folder name", confirmLabel: "Create" });
+      if (!name) return;
 
-      const folder = await createFolder({ name: name.trim(), parent_folder_id: parentFolderId ?? null });
+      const folder = await createFolder({ name, parent_folder_id: parentFolderId ?? null });
       setFolderFilter(folder.id);
     },
-    [createFolder, setFolderFilter]
+    [ask, createFolder, setFolderFilter]
   );
 
   const handleDeleteSelected = useCallback(async () => {
@@ -394,12 +397,12 @@ function NotesWorkspace() {
   }, []);
 
   const handleRenameFolder = useCallback(
-    (folder: NoteFolder) => {
-      const name = window.prompt("Folder name", folder.name)?.trim();
+    async (folder: NoteFolder) => {
+      const name = await ask({ title: "Rename folder", label: "Folder name", defaultValue: folder.name, confirmLabel: "Rename" });
       if (!name || name === folder.name) return;
       void organize(() => updateFolder(folder.id, { name }), "The folder could not be renamed.");
     },
-    [organize]
+    [ask, organize]
   );
 
   const handleMoveFolder = useCallback(
@@ -421,25 +424,31 @@ function NotesWorkspace() {
   );
 
   const handleRenameTag = useCallback(
-    (tag: NoteTag) => {
-      const name = window.prompt("Tag name", tag.name)?.trim();
+    async (tag: NoteTag) => {
+      const name = await ask({ title: "Rename tag", label: "Tag name", defaultValue: tag.name, confirmLabel: "Rename" });
       if (!name || name === tag.name) return;
       void organize(() => updateTag(tag.id, { name }), "The tag could not be renamed.");
     },
-    [organize]
+    [ask, organize]
   );
 
   const handleRecolorTag = useCallback(
-    (tag: NoteTag) => {
-      const color = window.prompt("Tag colour, as a hex code like #3b82f6", tag.color ?? "")?.trim();
-      if (color === undefined || color === (tag.color ?? "")) return;
+    async (tag: NoteTag) => {
+      const color = await ask({
+        title: "Tag colour",
+        label: "Hex code, like #3b82f6. Leave empty for no colour.",
+        defaultValue: tag.color ?? "",
+        placeholder: "#3b82f6",
+        allowEmpty: true,
+      });
+      if (color === null || color === (tag.color ?? "")) return;
       if (color && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) {
         toast.error("Use a hex colour such as #3b82f6.");
         return;
       }
       void organize(() => updateTag(tag.id, { color: color || null }), "The tag colour could not be changed.");
     },
-    [organize]
+    [ask, organize]
   );
 
   const handleDeleteTag = useCallback(
@@ -504,20 +513,30 @@ function NotesWorkspace() {
   }, [loadTemplates, openCreated]);
 
   const handleUseTemplate = useCallback(
-    (template: NoteTemplate) => {
-      const title = window.prompt("Note title", template.name)?.trim();
+    async (template: NoteTemplate) => {
+      const title = await ask({
+        title: `New note from "${template.name}"`,
+        label: "Note title",
+        defaultValue: template.name,
+        confirmLabel: "Create note",
+      });
       if (!title) return;
       void openCreated(
         () => createNoteFromTemplate(template.id, { date: localIsoDate(), title, folder_id: filters.folderId }),
         "The note could not be created from the template."
       );
     },
-    [filters.folderId, openCreated]
+    [ask, filters.folderId, openCreated]
   );
 
-  const handleSaveAsTemplate = useCallback(() => {
+  const handleSaveAsTemplate = useCallback(async () => {
     if (!selectedNote || !draft.content.trim()) return;
-    const name = window.prompt("Template name", draft.title || selectedNote.title)?.trim();
+    const name = await ask({
+      title: "Save as template",
+      description: "New notes made from it start with this note's text. {{date}} and {{title}} are filled in.",
+      label: "Template name",
+      defaultValue: draft.title || selectedNote.title,
+    });
     if (!name) return;
     createTemplate({ name, content: draft.content })
       .then(() => {
@@ -525,7 +544,7 @@ function NotesWorkspace() {
         return loadTemplates();
       })
       .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be saved."));
-  }, [draft.content, draft.title, loadTemplates, selectedNote]);
+  }, [ask, draft.content, draft.title, loadTemplates, selectedNote]);
 
   const handleDeleteTemplate = useCallback(
     (template: NoteTemplate) => {
@@ -588,17 +607,20 @@ function NotesWorkspace() {
     [filters.folderId, organize]
   );
 
+  // The open note's own folder, not the folder filter: a note opened from "All notes" still lives somewhere
   const selectedFolderName = useMemo(() => {
-    if (filters.folderId === null) {
-      return "All notes";
+    const folderId = selectedNote ? (selectedNote.folder_id ?? null) : filters.folderId;
+    if (folderId === null) {
+      return selectedNote ? "No folder" : "All notes";
     }
 
-    return folders.find((folder) => folder.id === filters.folderId)?.name ?? "Folder";
-  }, [filters.folderId, folders]);
+    return folders.find((folder) => folder.id === folderId)?.name ?? "Folder";
+  }, [filters.folderId, folders, selectedNote]);
 
   const treeNotes = vaultNotes.length > 0 ? vaultNotes : notes;
   const headings = useMemo(() => extractMarkdownHeadings(draft.content), [draft.content]);
   const previewText = useMemo(() => markdownToPlainText(draft.content), [draft.content]);
+  const wordCount = useMemo(() => previewText.split(/\s+/).filter(Boolean).length, [previewText]);
   const wikiLinkTitles = useMemo(() => extractWikiLinkTitles(draft.content), [draft.content]);
   const linkedNotes = useMemo(
     () =>
@@ -634,10 +656,11 @@ function NotesWorkspace() {
 
   return (
     <div className="space-y-3">
+      {promptDialog}
       {error ? <p className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 p-3 text-sm text-[#a50011]">{error}</p> : null}
 
       <section className="overflow-hidden border border-border bg-background">
-        <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col xl:grid xl:grid-cols-[340px_minmax(0,1fr)_300px]">
+        <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col xl:grid xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)_300px]">
         <NoteSidebar
           folders={folders}
           notes={treeNotes}
@@ -660,10 +683,10 @@ function NotesWorkspace() {
           onCreateNote={(folderId) => {
             void handleCreateNote(folderId ?? null);
           }}
-          onCreateTag={() => {
-            const name = window.prompt("Tag name");
-            if (!name?.trim()) return;
-            void createTag({ name: name.trim(), color: "#a1a1aa" });
+          onCreateTag={async () => {
+            const name = await ask({ title: "New tag", label: "Tag name", confirmLabel: "Create" });
+            if (!name) return;
+            void createTag({ name, color: "#a1a1aa" });
           }}
           onRenameFolder={handleRenameFolder}
           onMoveFolder={handleMoveFolder}
@@ -684,7 +707,7 @@ function NotesWorkspace() {
           onSetDailyFolder={(folderId) => changeDailySettings({ folder_id: folderId })}
         />
 
-        <div className="relative min-h-0 border-border bg-background xl:border-r">
+        <div className="relative min-h-0 border-border bg-background 2xl:border-r">
           {(isLoading || isVaultLoading || isCreatingNote) && !selectedNote ? (
             <div className="absolute inset-x-0 top-0 z-10 border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">
               Loading vault...
@@ -745,7 +768,7 @@ function NotesWorkspace() {
           ) : null}
         </div>
 
-        <aside className="min-h-0 border-t border-border bg-background xl:border-l xl:border-t-0">
+        <aside className="min-h-0 border-t border-border bg-background xl:col-span-2 2xl:col-span-1 2xl:border-l 2xl:border-t-0">
           <div className="border-b border-border p-3">
             <p className="text-xs text-muted-foreground">OUTLINE</p>
             <h2 className="mt-1 line-clamp-1 text-sm font-bold text-foreground">{selectedNote?.title ?? "No note selected"}</h2>
@@ -831,7 +854,7 @@ function NotesWorkspace() {
                 )}
                 <div className="flex items-center gap-2 border-l border-border px-2 py-1">
                   <FileText className="h-3.5 w-3.5" />
-                  <span>{previewText ? `${previewText.split(/\s+/).length} words` : "Empty note"}</span>
+                  <span>{wordCount ? `${wordCount} ${wordCount === 1 ? "word" : "words"}` : "Empty note"}</span>
                 </div>
               </div>
             </section>
