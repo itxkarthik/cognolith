@@ -26,7 +26,7 @@ describe("SourceReference", () => {
 
 		const markup = renderToStaticMarkup(<SourceReference sources={sources} />);
 
-		expect(markup).toContain("[2]");
+		expect(markup).toContain('aria-label="Source 2"');
 		expect(markup).toContain("Beacon");
 		expect(markup).not.toContain("workspace overview");
 		expect(markup).not.toContain("score 0.00");
@@ -62,7 +62,7 @@ describe("SourceReference", () => {
 
 		const markup = renderToStaticMarkup(<SourceReference sources={sources} />);
 
-		expect(markup).toContain("[1]");
+		expect(markup).toContain('aria-label="Source 1"');
 		expect(markup).toContain("Atlas brief");
 		expect(markup).toContain("score 0.84");
 		expect(markup).toContain("The release window is Friday.");

@@ -3,14 +3,17 @@
 import { ArrowUp, Square } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 interface ChatInputProps {
   onSend: (content: string) => Promise<void>;
   disabled?: boolean;
   isGenerating?: boolean;
   onCancel?: () => Promise<void>;
+  placeholder?: string;
 }
 
-export function ChatInput({ onSend, disabled = false, isGenerating = false, onCancel }: ChatInputProps) {
+export function ChatInput({ onSend, disabled = false, isGenerating = false, onCancel, placeholder = "Ask a follow-up" }: ChatInputProps) {
   const [content, setContent] = useState("");
   const isSubmittingRef = useRef(false);
 
@@ -30,33 +33,45 @@ export function ChatInput({ onSend, disabled = false, isGenerating = false, onCa
   };
 
   return (
-    <section className="border border-border bg-background p-3">
-      <div className="flex items-end gap-2">
-        <textarea
-          value={content}
-          onChange={(event) => setContent(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void handleSubmit();
-            }
-          }}
-          rows={3}
-          disabled={disabled}
-          placeholder="Ask about your workspace or anything else..."
-          className="w-full resize-none rounded-sm border border-border bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-        />
-
-        <button
+    <div className="flex flex-col rounded-lg border border-[var(--hairline-strong)] bg-panel focus-within:border-sage/50">
+      <label htmlFor="chat-message" className="sr-only">
+        Message
+      </label>
+      <textarea
+        id="chat-message"
+        value={content}
+        onChange={(event) => setContent(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void handleSubmit();
+          }
+        }}
+        rows={2}
+        disabled={disabled}
+        enterKeyHint="send"
+        placeholder={placeholder}
+        className="max-h-48 min-h-[3.25rem] resize-none bg-transparent px-3.5 pt-3 text-[13px] leading-5 outline-none placeholder:text-mute disabled:cursor-not-allowed disabled:opacity-60 [field-sizing:content]"
+      />
+      <div className="flex items-center gap-1.5 px-2 pb-2 pt-1.5">
+        <span className="flex-1 pr-1.5 text-right font-mono text-[11px] text-mute max-md:hidden">
+          {isGenerating ? "Writing the answer…" : "Enter to send · Shift+Enter for a new line"}
+        </span>
+        <span className="flex-1 md:hidden" />
+        <Button
           type="button"
-          onClick={() => { void (isGenerating ? onCancel?.() : handleSubmit()); }}
+          size="icon"
+          variant={isGenerating ? "destructive" : "default"}
+          className="size-8"
+          onClick={() => {
+            void (isGenerating ? onCancel?.() : handleSubmit());
+          }}
           disabled={isGenerating ? !onCancel : disabled || !content.trim()}
-          className={`inline-flex h-10 w-10 items-center justify-center rounded-sm border text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${isGenerating ? "border-destructive bg-destructive hover:bg-destructive/90" : "border-border bg-primary hover:bg-primary/90"}`}
-          aria-label={isGenerating ? "Stop response" : "Send message"}
+          aria-label={isGenerating ? "Stop the answer" : "Send"}
         >
-          {isGenerating ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" />}
-        </button>
+          {isGenerating ? <Square aria-hidden="true" className="size-3 fill-current" /> : <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2} />}
+        </Button>
       </div>
-    </section>
+    </div>
   );
 }

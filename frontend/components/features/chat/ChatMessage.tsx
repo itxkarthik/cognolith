@@ -1,51 +1,76 @@
 "use client";
 
-import { Bot, Pencil, RefreshCw, UserRound } from "lucide-react";
-import { useState } from "react";
+import { Copy, Pencil, RefreshCw } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import type { ChatMessageResponse } from "@/types";
 
-import { SourceReference } from "./SourceReference";
 import { RetrievalDiagnostics } from "./RetrievalDiagnostics";
+import { CitationChip, sourceCount } from "./SourceReference";
+
+/** Message text with each [n] citation turned into a chip. */
+export function withCitations(content: string, onCite?: (id: number) => void): ReactNode[] {
+  return content.split(/(\[\d{1,3}\])/g).map((part, index) => {
+    const match = /^\[(\d{1,3})\]$/.exec(part);
+    if (!match) return part;
+    const id = Number(match[1]);
+    return <CitationChip key={index} id={id} onClick={onCite ? () => onCite(id) : undefined} />;
+  });
+}
+
+const action = "inline-flex h-[26px] items-center gap-1.5 rounded-md px-2 font-mono text-[11.5px] text-mute hover:bg-subtle hover:text-foreground disabled:opacity-50";
 
 interface ChatMessageProps {
   message: ChatMessageResponse;
+  userInitials: string;
   isStreaming?: boolean;
   onRetry?: (messageId: number) => Promise<void>;
   // Absent while a reply is being written
   onEdit?: (messageId: number, content: string) => Promise<void>;
+  onCite?: (messageId: number, citation: number) => void;
 }
 
-export function ChatMessage({ message, isStreaming = false, onRetry, onEdit }: ChatMessageProps) {
+export function ChatMessage({ message, userInitials, isStreaming = false, onRetry, onEdit, onCite }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [draft, setDraft] = useState<string | null>(null);
   const canEdit = isUser && message.id > 0 && onEdit !== undefined;
-  const timestamp = new Date(message.created_at).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = new Date(message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const sources = sourceCount(message.sources);
+  const seconds = typeof message.response_time_ms === "number" ? `${(message.response_time_ms / 1000).toFixed(1)}s` : null;
+  const stopped = message.generation_status === "cancelled" || message.generation_status === "failed";
+  const meta = isUser
+    ? `You · ${time}`
+    : ["Cognolith", seconds, sources ? `${sources} ${sources === 1 ? "source" : "sources"}` : null].filter(Boolean).join(" · ");
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      toast.success("Copied");
+    } catch {
+      toast.error("Copying isn't allowed here.");
+    }
+  };
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div className={`max-w-[85%] border px-3 py-2 md:max-w-[78%] ${isUser ? "border-border bg-muted text-foreground" : "border-border bg-background text-foreground"}`}>
-        <div className="mb-1.5 flex items-center justify-between gap-3 text-[10px] text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            {isUser ? <UserRound className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-            <span>{isUser ? "You" : "Assistant"}</span>
-          </div>
-          <span className="flex items-center gap-2">
-            {canEdit && draft === null ? (
-              <button type="button" onClick={() => setDraft(message.content)} aria-label="Edit message" className="hover:text-foreground">
-                <Pencil className="h-3 w-3" />
-              </button>
-            ) : null}
-            {timestamp}
-          </span>
-        </div>
+    <article className="flex gap-3" aria-label={isUser ? "Your message" : "Answer"}>
+      {isUser ? (
+        <span aria-hidden="true" className="grid size-[26px] shrink-0 place-items-center rounded-full bg-subtle font-mono text-[10.5px] font-medium">
+          {userInitials}
+        </span>
+      ) : (
+        <span aria-hidden="true" className="grid size-[26px] shrink-0 place-items-center rounded-md bg-sage font-mono text-xs font-semibold text-on-sage">
+          C
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
+        <span className="font-mono text-[11.5px] text-mute">{meta}</span>
 
         {draft !== null ? (
           <form
-            className="space-y-2"
+            className="flex flex-col gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               const content = draft.trim();
@@ -54,30 +79,53 @@ export function ChatMessage({ message, isStreaming = false, onRetry, onEdit }: C
               void onEdit(message.id, content).catch(() => undefined); // the store shows the error
             }}
           >
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} autoFocus aria-label="Edited message" className="w-full resize-y border border-border bg-background p-2 text-sm" />
-            <p className="text-[11px] text-muted-foreground">The answers after this message will be replaced.</p>
-            <div className="flex justify-end gap-2 text-xs">
-              <button type="button" onClick={() => setDraft(null)} className="border border-border px-2 py-1 hover:bg-accent">Cancel</button>
-              <button type="submit" disabled={!draft.trim() || !onEdit} className="border border-border bg-primary px-2 py-1 text-primary-foreground disabled:opacity-60">Send</button>
+            <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} rows={3} autoFocus aria-label="Edited message" />
+            <p className="text-mute">The answers after this message will be replaced.</p>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={!draft.trim() || !onEdit}>
+                Send
+              </Button>
             </div>
           </form>
         ) : (
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-            {message.content}
-            {isStreaming ? <span className="ml-1 inline-block animate-pulse text-muted-foreground">|</span> : null}
+          <p className="whitespace-pre-wrap break-words text-[15px] leading-[25px]">
+            {isUser ? message.content : withCitations(message.content, onCite ? (id) => onCite(message.id, id) : undefined)}
+            {isStreaming ? <span aria-hidden="true" className="ml-0.5 inline-block w-2 animate-pulse text-sage motion-reduce:animate-none">▍</span> : null}
           </p>
         )}
 
-        {!isUser ? <SourceReference sources={message.sources} /> : null}
-        {!isUser && message.generation_metadata?.repairing && isStreaming ? <p className="mt-2 text-xs text-muted-foreground">Improving grounding...</p> : null}
-        {!isUser && (message.generation_status === "cancelled" || message.generation_status === "failed") ? (
-          <div className="mt-2 flex items-center gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
-            <span>{message.generation_status === "cancelled" ? "Stopped" : "Response failed"}</span>
-            {onRetry ? <button type="button" onClick={() => void onRetry(message.id)} className="inline-flex items-center gap-1 text-foreground hover:underline"><RefreshCw className="h-3 w-3" /> Retry</button> : null}
+        {!isUser && message.generation_metadata?.repairing && isStreaming ? <p className="text-mute">Checking the answer against your sources…</p> : null}
+        {!isUser && stopped ? (
+          <p className="text-mute">{message.generation_status === "cancelled" ? "Stopped." : message.generation_error || "The answer failed."}</p>
+        ) : null}
+
+        {draft === null && !isStreaming ? (
+          <div className="-ml-2 flex flex-wrap gap-0.5">
+            {message.content ? (
+              <button type="button" onClick={() => void copy()} className={action}>
+                <Copy aria-hidden="true" className="size-[13px]" strokeWidth={1.75} />
+                Copy
+              </button>
+            ) : null}
+            {!isUser && stopped && onRetry ? (
+              <button type="button" onClick={() => void onRetry(message.id)} className={action}>
+                <RefreshCw aria-hidden="true" className="size-[13px]" strokeWidth={1.75} />
+                Retry
+              </button>
+            ) : null}
+            {canEdit ? (
+              <button type="button" onClick={() => setDraft(message.content)} className={action}>
+                <Pencil aria-hidden="true" className="size-[13px]" strokeWidth={1.75} />
+                Edit
+              </button>
+            ) : null}
           </div>
         ) : null}
         {!isUser ? <RetrievalDiagnostics metadata={message.generation_metadata} /> : null}
       </div>
-    </div>
+    </article>
   );
 }

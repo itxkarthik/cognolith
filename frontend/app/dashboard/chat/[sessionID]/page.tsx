@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Download, Loader2, Pin, PinOff, RefreshCw, Trash2 } from "lucide-react";
+import { BookOpen, ChevronLeft, Download, MoreHorizontal, NotebookPen, PanelLeft, PanelRight, Pin, PinOff, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,12 +8,27 @@ import { toast } from "sonner";
 
 import { ChatHistory } from "@/components/features/chat/ChatHistory";
 import { ChatInput } from "@/components/features/chat/ChatInput";
+import { useChatPanes } from "@/components/features/chat/ChatList";
 import { SaveAsNote } from "@/components/features/chat/SaveAsNote";
+import { SourceReference, sourceCount } from "@/components/features/chat/SourceReference";
+import { initials } from "@/components/layout/AccountActions";
+import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { deleteChatSession, exportChatMarkdown, updateChatSession, type ChatSessionUpdate } from "@/lib/api/chat";
+import { getAIReadiness } from "@/lib/api/health";
 import { listFolders } from "@/lib/api/notes";
 import { getUserAISettings } from "@/lib/api/settings";
-import { getAIReadiness } from "@/lib/api/health";
+import { useAuth } from "@/lib/hooks/useAuth";
 import { useChat } from "@/lib/hooks/useChat";
+import { cn } from "@/lib/utils/cn";
 import { useChatStore } from "@/store/chatStore";
 import type { NoteFolder, OllamaModelOption } from "@/types";
 
@@ -25,7 +40,12 @@ export default function ChatSessionPage() {
   const [models, setModels] = useState<OllamaModelOption[]>([]);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
-  const [savedStatus, setSavedStatus] = useState<string | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(true);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [focus, setFocus] = useState<{ messageId: number; citation: number | null } | null>(null);
+  const { listOpen, toggleList } = useChatPanes();
+  const { user } = useAuth();
   const [aiStatus, setAIStatus] = useState<"checking" | "ready" | "unavailable">("checking");
 
   const checkAIReadiness = useCallback(async () => {
@@ -141,121 +161,222 @@ export default function ChatSessionPage() {
     };
   }, [clearError]);
 
+  // The sources pane follows the answer whose citation was clicked, else the latest answer with sources
+  const answers = renderedMessages.filter((message) => message.role !== "user" && sourceCount(message.sources) > 0);
+  const focused = (focus && answers.find((message) => message.id === focus.messageId)) ?? answers[answers.length - 1] ?? null;
+  const cite = (messageId: number, citation: number) => {
+    setFocus({ messageId, citation });
+    if (!window.matchMedia("(min-width: 1200px)").matches || !sourcesOpen) setSheetOpen(true);
+  };
+  const sourcesBody = focused ? (
+    <SourceReference sources={focused.sources} activeCitation={focus?.messageId === focused.id ? focus.citation : null} />
+  ) : (
+    <p className="text-mute">Sources appear here when an answer uses your notes or documents.</p>
+  );
+
   if (Number.isNaN(sessionId) || sessionId <= 0) {
-    return (
-      <div className="space-y-4 border border-border bg-background p-6">
-        <p className="text-sm text-danger">Invalid session id.</p>
-        <Link href="/dashboard/chat" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Sessions
-        </Link>
-      </div>
-    );
+    return <p role="alert" className="p-5 text-danger">This chat address isn&apos;t valid.</p>;
   }
 
+  const title = activeSession?.title || (isLoading ? "" : "Untitled chat");
+
   return (
-    <div className="space-y-4">
-      <section className="border border-border bg-background p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Link href="/dashboard/chat" className="inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              All Sessions
+    <div className={cn("grid min-h-0 flex-1 grid-cols-1", sourcesOpen && "min-[1200px]:grid-cols-[minmax(0,1fr)_300px]")}>
+      <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-col">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-1.5 border-b border-border bg-raised px-1.5 md:static md:h-12 md:px-3">
+          <Button variant="ghost" size="icon" className="min-[860px]:hidden" asChild>
+            <Link href="/dashboard/chat" aria-label="Back to chats">
+              <ChevronLeft aria-hidden="true" />
             </Link>
-            {titleDraft !== null ? (
-              <form
-                className="mt-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const title = titleDraft.trim();
-                  setTitleDraft(null);
-                  if (title && title !== activeSession?.title) void changeSession({ title });
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden min-[860px]:inline-flex"
+            aria-label={listOpen ? "Hide chat list" : "Show chat list"}
+            aria-expanded={listOpen}
+            onClick={toggleList}
+          >
+            <PanelLeft aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+          {titleDraft !== null ? (
+            <form
+              className="min-w-0 flex-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const next = titleDraft.trim();
+                setTitleDraft(null);
+                if (next && next !== activeSession?.title) void changeSession({ title: next });
+              }}
+            >
+              <Input
+                value={titleDraft}
+                onChange={(event) => setTitleDraft(event.target.value)}
+                onBlur={(event) => event.currentTarget.form?.requestSubmit()}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setTitleDraft(null);
                 }}
-              >
-                <input value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onBlur={(event) => event.currentTarget.form?.requestSubmit()} onKeyDown={(event) => { if (event.key === "Escape") setTitleDraft(null); }} maxLength={255} autoFocus aria-label="Chat title" className="w-full border border-border bg-background px-2 py-1 text-2xl font-bold text-foreground" />
-              </form>
-            ) : (
-              <h1 className="mt-2 break-words text-2xl font-bold text-foreground sm:text-3xl">
-                <button type="button" disabled={!activeSession} onClick={() => setTitleDraft(activeSession?.title ?? "")} title="Rename" className="text-left hover:underline">
-                  {activeSession?.title || `Session ${sessionId}`}
-                </button>
-              </h1>
-            )}
-            <p className="mt-1 text-sm text-muted-foreground">{activeSession ? `${activeSession.messages.length} messages` : "Loading conversation..."}</p>
-          </div>
+                maxLength={255}
+                autoFocus
+                aria-label="Chat title"
+                className="h-8"
+              />
+            </form>
+          ) : (
+            <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold md:text-[13.5px]">
+              <button type="button" disabled={!activeSession} onClick={() => setTitleDraft(activeSession?.title ?? "")} title="Rename" className="max-w-full truncate rounded-sm text-left hover:underline">
+                {title}
+              </button>
+            </h1>
+          )}
           {activeSession ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label className="relative hidden h-6 items-center gap-1.5 rounded-md border border-border pl-2 pr-1 font-mono text-[11.5px] text-mute sm:inline-flex">
+              <span
+                aria-hidden="true"
+                className={cn("size-1.5 rounded-full", aiStatus === "ready" ? "bg-sage" : aiStatus === "checking" ? "bg-mute" : "bg-danger")}
+              />
+              <span className="sr-only">Model for this chat</span>
               <select
                 value={activeSession.llm_model ?? ""}
                 onChange={(event) => void changeSession({ llm_model: event.target.value || null })}
-                aria-label="Model for this chat"
-                className="border border-border bg-background px-2 py-1.5"
+                className="max-w-40 cursor-pointer appearance-none bg-transparent pr-1 outline-none"
               >
-                <option value="">Default model</option>
-                {activeSession.llm_model && !models.some((model) => model.name === activeSession.llm_model) ? <option value={activeSession.llm_model}>{activeSession.llm_model}</option> : null}
-                {models.map((model) => <option key={model.name} value={model.name}>{model.name}</option>)}
+                <option value="">Default model · local</option>
+                {activeSession.llm_model && !models.some((model) => model.name === activeSession.llm_model) ? (
+                  <option value={activeSession.llm_model}>{activeSession.llm_model}</option>
+                ) : null}
+                {models.map((model) => (
+                  <option key={model.name} value={model.name}>
+                    {model.name} · local
+                  </option>
+                ))}
               </select>
-              <button type="button" onClick={() => void changeSession({ is_pinned: !activeSession.is_pinned })} aria-label={activeSession.is_pinned ? "Unpin" : "Pin"} title={activeSession.is_pinned ? "Unpin" : "Pin"} className="border border-border p-2 hover:bg-accent">
-                {activeSession.is_pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
-              </button>
-              <button type="button" onClick={() => void exportChat()} aria-label="Export as Markdown" title="Export as Markdown" className="border border-border p-2 hover:bg-accent">
-                <Download className="h-4 w-4" />
-              </button>
-              <button type="button" onClick={() => void deleteChat()} disabled={isSendingMessage} aria-label="Delete chat" title="Delete chat" className="border border-danger/40 p-2 text-danger hover:bg-danger/10 disabled:opacity-50">
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
+            </label>
           ) : null}
-        </div>
-      </section>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden min-[1200px]:inline-flex"
+            aria-label={sourcesOpen ? "Hide sources" : "Show sources"}
+            aria-expanded={sourcesOpen}
+            onClick={() => setSourcesOpen((open) => !open)}
+          >
+            <PanelRight aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+          <Button variant="ghost" size="icon" className="min-[1200px]:hidden" aria-label="Sources" onClick={() => setSheetOpen(true)} disabled={answers.length === 0}>
+            <BookOpen aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Chat actions" disabled={!activeSession}>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void changeSession({ is_pinned: !activeSession?.is_pinned })}>
+                {activeSession?.is_pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+                {activeSession?.is_pinned ? "Unpin" : "Pin to the top"}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSaveOpen(true)} disabled={!activeSession?.messages.length}>
+                <NotebookPen aria-hidden="true" />
+                Save as a note
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void exportChat()}>
+                <Download aria-hidden="true" />
+                Export as Markdown
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => void deleteChat()} disabled={isSendingMessage}>
+                <Trash2 aria-hidden="true" />
+                Delete chat
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
 
-      {error ? <p className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p> : null}
-
-      {aiStatus !== "ready" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
-          <span className="inline-flex items-center gap-2">
-            {aiStatus === "checking" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {aiStatus === "checking"
-              ? "Checking local AI..."
-              : "Local AI is unavailable. Start the Ollama profile, then retry."}
-          </span>
-          {aiStatus === "unavailable" ? (
+        {aiStatus === "unavailable" ? (
+          <p role="status" className="flex items-center gap-2 border-b border-border px-4 py-2 font-mono text-[11.5px] text-mute md:px-5">
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-danger" />
+            <span className="flex-1">Ollama isn&apos;t reachable, so answers can&apos;t be written.</span>
             <button
               type="button"
+              className="text-sage hover:underline"
               onClick={() => {
                 setAIStatus("checking");
                 void checkAIReadiness();
               }}
-              className="inline-flex items-center gap-2 border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Retry
+              Check again
             </button>
-          ) : null}
+            <span aria-hidden="true">·</span>
+            <Link href="/dashboard/settings?section=ai" className="text-sage hover:underline">
+              Set up
+            </Link>
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="border-b border-border px-4 py-2 text-danger md:px-5">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-4 pb-4 pt-6 md:px-8 md:pt-8">
+          <div className="flex w-full max-w-[700px] flex-col">
+            <ChatHistory
+              messages={activeSession ? renderedMessages : []}
+              isLoading={isLoading}
+              streamingMessageId={streamingMessageId}
+              userInitials={initials(user?.full_name, user?.email)}
+              onCite={cite}
+              onRetry={(messageId) => retryMessage(sessionId, messageId).then(() => undefined)}
+              onEdit={isSendingMessage ? undefined : (messageId, content) => sendMessage(sessionId, content, messageId).then(() => undefined)}
+            />
+          </div>
         </div>
-      ) : null}
 
-      {savedStatus ? <p className="rounded-sm border border-border bg-muted p-3 text-sm text-foreground">{savedStatus}</p> : null}
+        <div className="flex justify-center px-3 pb-3 pt-2 md:px-5 md:pb-[18px]">
+          <div className="w-full max-w-[700px]">
+            <ChatInput
+              disabled={!activeSession || aiStatus !== "ready"}
+              isGenerating={isSendingMessage}
+              onCancel={() => cancelMessage(sessionId)}
+              onSend={(content) => sendMessage(sessionId, content).then(() => undefined)}
+            />
+          </div>
+        </div>
+      </section>
 
-      <ChatHistory messages={activeSession ? renderedMessages : []} isLoading={isLoading} streamingMessageId={streamingMessageId} onRetry={(messageId) => retryMessage(sessionId, messageId).then(() => undefined)} onEdit={isSendingMessage ? undefined : (messageId, content) => sendMessage(sessionId, content, messageId).then(() => undefined)} />
+      <aside aria-label="Sources" className={cn("hidden min-h-0 flex-col border-l border-border bg-panel", sourcesOpen && "min-[1200px]:flex")}>
+        <div className="flex h-12 shrink-0 items-center border-b border-border px-4 font-mono text-[11px] font-medium tracking-[0.02em] text-mute">
+          SOURCES · {focused ? sourceCount(focused.sources) : 0}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">{sourcesBody}</div>
+        <p className="border-t border-border px-4 py-3.5 font-mono text-[11.5px] leading-[17px] text-mute">
+          Answers only use your own notes and documents. Nothing leaves this server.
+        </p>
+      </aside>
 
-      <ChatInput
-        disabled={!activeSession || aiStatus !== "ready"}
-        isGenerating={isSendingMessage}
-        onCancel={() => cancelMessage(sessionId)}
-        onSend={async (content) => {
-          setSavedStatus(null);
-          await sendMessage(sessionId, content);
-        }}
-      />
+      <Drawer open={sheetOpen} onOpenChange={setSheetOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>Sources</DrawerTitle>
+            <DrawerDescription>The notes and documents this answer used.</DrawerDescription>
+          </DrawerHeader>
+          <div className="max-h-[60dvh] overflow-y-auto px-4 pb-6">{sourcesBody}</div>
+        </DrawerContent>
+      </Drawer>
 
       <SaveAsNote
-        defaultTitle={activeSession?.title || `Session ${sessionId}`}
+        open={saveOpen}
+        onOpenChange={setSaveOpen}
+        defaultTitle={activeSession?.title}
         folders={folders}
         isSaving={isSavingAsNote}
         onSave={async (payload) => {
           const note = await saveSessionAsNote(sessionId, payload);
-          setSavedStatus(`Saved as note: \"${note.title}\"`);
+          toast.success(`Saved as "${note.title}"`, {
+            action: { label: "Open", onClick: () => router.push(`/dashboard/notes?note=${note.id}`) },
+          });
         }}
       />
     </div>
