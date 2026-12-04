@@ -2,8 +2,8 @@
 
 import { ArrowLeft, Download, Loader2, Pin, PinOff, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ChatHistory } from "@/components/features/chat/ChatHistory";
@@ -20,6 +20,8 @@ import type { NoteFolder, OllamaModelOption } from "@/types";
 export default function ChatSessionPage() {
   const params = useParams<{ sessionID: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const askedRef = useRef(false);
   const [models, setModels] = useState<OllamaModelOption[]>([]);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
@@ -66,6 +68,15 @@ export default function ChatSessionPage() {
     if (Number.isNaN(sessionId) || sessionId <= 0) return;
     void fetchSessionById(sessionId);
   }, [fetchSessionById, sessionId]);
+
+  // A question asked from the dashboard arrives as ?ask=; send it once, then drop it so a refresh can't resend it
+  const pendingAsk = searchParams.get("ask")?.trim();
+  useEffect(() => {
+    if (!pendingAsk || askedRef.current || !activeSession || isSendingMessage) return;
+    askedRef.current = true;
+    router.replace(`/dashboard/chat/${sessionId}`);
+    void sendMessage(sessionId, pendingAsk);
+  }, [activeSession, isSendingMessage, pendingAsk, router, sendMessage, sessionId]);
 
   useEffect(() => {
     void getUserAISettings().then((response) => setModels(response.available_models)).catch(() => setModels([]));

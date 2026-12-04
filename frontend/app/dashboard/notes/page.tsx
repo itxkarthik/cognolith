@@ -39,14 +39,9 @@ import {
   extractWikiLinkTitles,
   markdownToPlainText,
 } from "@/lib/markdown";
+import { localIsoDate } from "@/lib/utils/dates";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
 import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
-
-// The user's own calendar day, which the server can't know
-function localIsoDate(now = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, {

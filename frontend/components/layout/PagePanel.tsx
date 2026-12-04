@@ -22,11 +22,14 @@ export function PageHeader({
   title,
   actions,
   leading,
+  crumb = false,
   className,
 }: {
   title: ReactNode;
   actions?: ReactNode;
   leading?: ReactNode;
+  /** Render the title as a quiet mono breadcrumb when the page has its own heading below */
+  crumb?: boolean;
   className?: string;
 }) {
   return (
@@ -37,7 +40,11 @@ export function PageHeader({
       )}
     >
       {leading}
-      <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em] md:text-[13.5px] md:tracking-normal">{title}</h1>
+      {crumb ? (
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-mute">{title}</span>
+      ) : (
+        <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em] md:text-[13.5px] md:tracking-normal">{title}</h1>
+      )}
       {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
     </header>
   );

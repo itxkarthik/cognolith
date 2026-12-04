@@ -5,26 +5,26 @@ import { Slot } from "radix-ui"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm border text-sm font-medium whitespace-nowrap transition-all duration-200 outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/15 disabled:pointer-events-none disabled:opacity-50 active:translate-y-px active:scale-[0.99] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors duration-150 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-danger [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       variant: {
-        default: "border-primary bg-primary text-primary-foreground hover:opacity-90",
-        outline: "border-border bg-background text-foreground hover:bg-muted",
-        secondary: "border-border bg-secondary text-secondary-foreground hover:bg-muted/80",
-        ghost: "border-transparent text-foreground hover:bg-muted",
-        destructive: "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15",
-        link: "border-transparent px-0 text-foreground underline underline-offset-4 hover:text-foreground",
+        default: "border-transparent bg-sage text-on-sage hover:brightness-[1.08]",
+        outline: "border-border bg-raised text-foreground hover:bg-subtle",
+        secondary: "border-border bg-raised text-foreground hover:bg-subtle",
+        ghost: "border-transparent text-foreground hover:bg-subtle",
+        destructive: "border-danger/40 bg-transparent text-danger hover:bg-danger/10",
+        link: "border-transparent px-0 text-sage underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 gap-1.5 px-4",
-        xs: "h-7 gap-1 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1 px-3",
-        lg: "h-10 gap-1.5 px-5",
-        icon: "size-9",
-        "icon-xs": "size-7 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8",
-        "icon-lg": "size-10",
+        default: "h-[30px] px-3 text-[12.5px]",
+        xs: "h-6 gap-1 px-2 text-[11.5px] [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1 px-2.5 text-xs",
+        lg: "h-9 px-4 text-[13px] [&_svg:not([class*='size-'])]:size-4",
+        icon: "size-[30px] [&_svg:not([class*='size-'])]:size-4",
+        "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-7",
+        "icon-lg": "size-9 [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {
