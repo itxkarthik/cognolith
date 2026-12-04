@@ -84,7 +84,7 @@ def _chat_results_from_hits(
     responses={
         400: {"model": StandardErrorResponse, "description": "Invalid query parameters"},
         401: {"model": StandardErrorResponse, "description": "Authentication required"},
-        503: {"model": StandardErrorResponse, "description": "Semantic search unavailable"},
+        503: {"model": StandardErrorResponse, "description": "Search unavailable"},
     },
 )
 def unified_search(
@@ -117,27 +117,40 @@ def unified_search(
     if current_user.id is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user")
 
+    vector_store = PgVectorStore(session=session)
+    # Without an embedding model, search still answers from title and text matches
+    query_embedding: list[float] | None = None
+    embedding_model = ""
     try:
         query_embedding, embedding_model = asyncio.run(
             generate_embedding(session=session, user_id=current_user.id, text=query)
         )
-        vector_store = PgVectorStore(session=session)
         vector_store.ensure_schema(embedding_dimensions=len(query_embedding))
-        # Read-only: the workspace indexer embeds new and changed content in the background
+    except Exception:
+        session.rollback()
+        query_embedding = None
+        logger.warning("Semantic search unavailable; returning text matches only", exc_info=True)
 
+    try:
+        # Read-only: the workspace indexer embeds new and changed content in the background
         results: list[SearchResultItem] = []
         lexical_query = build_lexical_query(query)
 
         if "document" in enabled_types:
             # Hybrid: semantic chunk matches plus full-text/exact matches, best score per document
             best_documents: dict[int, tuple[float, str]] = {}
-            for hit in vector_store.similarity_search(
-                user_id=current_user.id,
-                model=embedding_model,
-                query_embedding=query_embedding,
-                top_k=SEARCH_CANDIDATE_LIMIT,
-                similarity_threshold=SEMANTIC_SIMILARITY_THRESHOLD,
-            ):
+            semantic_hits = (
+                vector_store.similarity_search(
+                    user_id=current_user.id,
+                    model=embedding_model,
+                    query_embedding=query_embedding,
+                    top_k=SEARCH_CANDIDATE_LIMIT,
+                    similarity_threshold=SEMANTIC_SIMILARITY_THRESHOLD,
+                )
+                if query_embedding is not None
+                else []
+            )
+            for hit in semantic_hits:
                 if _is_relevant_semantic_score(hit.score):
                     _keep_best(best_documents, hit.document_id, hit.score, hit.content)
             for hit in vector_store.lexical_chunk_search(
@@ -181,13 +194,18 @@ def unified_search(
 
         if "note" in enabled_types:
             best_notes: dict[int, tuple[float, str]] = {}
-            for hit in vector_store.note_similarity_search(
-                user_id=current_user.id,
-                model=embedding_model,
-                query_embedding=query_embedding,
-                top_k=SEARCH_CANDIDATE_LIMIT,
-                similarity_threshold=SEMANTIC_SIMILARITY_THRESHOLD,
-            ):
+            semantic_hits = (
+                vector_store.note_similarity_search(
+                    user_id=current_user.id,
+                    model=embedding_model,
+                    query_embedding=query_embedding,
+                    top_k=SEARCH_CANDIDATE_LIMIT,
+                    similarity_threshold=SEMANTIC_SIMILARITY_THRESHOLD,
+                )
+                if query_embedding is not None
+                else []
+            )
+            for hit in semantic_hits:
                 if _is_relevant_semantic_score(hit.score):
                     _keep_best(best_notes, hit.note_id, hit.score, hit.content)
             for hit in vector_store.lexical_note_search(
@@ -229,7 +247,7 @@ def unified_search(
                     )
                 )
 
-        if "chat" in enabled_types:
+        if "chat" in enabled_types and query_embedding is not None:
             chat_hits = vector_store.chat_similarity_search(
                 user_id=current_user.id,
                 model=embedding_model,
@@ -244,10 +262,10 @@ def unified_search(
         raise
     except Exception as exc:
         session.rollback()
-        logger.exception("Semantic search failed")
+        logger.exception("Search failed")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Semantic search is temporarily unavailable.",
+            detail="Search is temporarily unavailable.",
         ) from exc
 
     results.sort(key=lambda item: item.score or 0, reverse=True)
@@ -260,4 +278,5 @@ def unified_search(
         page=page,
         page_size=page_size,
         filters=None,
+        semantic_available=query_embedding is not None,
     )

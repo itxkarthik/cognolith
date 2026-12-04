@@ -50,3 +50,5 @@ class SearchResponse(BaseModel):
     page: int
     page_size: int
     filters: SearchFilters | None = None
+    # False when no embedding model answered: results are title and text matches only
+    semantic_available: bool = True

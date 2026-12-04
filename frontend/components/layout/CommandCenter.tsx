@@ -152,24 +152,25 @@ function Palette({ actions, onRun }: { actions: Command[]; onRun: (command: Comm
   const listId = useId();
   const [query, setQuery] = useState("");
   // Results remember their query, so stale ones are never shown for a newer one
-  const [searched, setSearched] = useState<{ query: string; results: SearchResultItem[] } | null>(null);
+  const [searched, setSearched] = useState<{ query: string; results: SearchResultItem[]; failed: boolean } | null>(null);
   const [active, setActive] = useState(0);
   const latestRequest = useRef(0);
   const trimmed = query.trim();
   const shouldSearch = trimmed.length >= 2;
   const results = shouldSearch && searched?.query === trimmed ? searched.results : [];
   const isSearching = shouldSearch && searched?.query !== trimmed;
+  const searchFailed = shouldSearch && searched?.query === trimmed && searched.failed;
 
   useEffect(() => {
     if (!shouldSearch) return;
     const request = ++latestRequest.current;
     const timer = window.setTimeout(() => {
       globalSearch({ query: trimmed, pageSize: 8 })
-        .then((response) => response.results)
-        .catch(() => [])
+        .then((response) => ({ results: response.results, failed: false }))
+        .catch(() => ({ results: [], failed: true }))
         .then((found) => {
           // A slower, older search must not replace a newer one's results
-          if (request === latestRequest.current) setSearched({ query: trimmed, results: found });
+          if (request === latestRequest.current) setSearched({ query: trimmed, ...found });
         });
     }, 200);
     return () => window.clearTimeout(timer);
@@ -243,7 +244,7 @@ function Palette({ actions, onRun }: { actions: Command[]; onRun: (command: Comm
           );
         })}
         {commands.length === 0 ? (
-          <li className="px-2 py-6 text-center text-sm text-muted-foreground">{isSearching ? "Searching…" : "Nothing found"}</li>
+          <li className="px-2 py-6 text-center text-sm text-muted-foreground">{isSearching ? "Searching…" : searchFailed ? "Search isn't available right now" : "Nothing found"}</li>
         ) : null}
       </ul>
     </div>

@@ -401,4 +401,6 @@ export interface SearchResponse {
 	page: number;
 	page_size: number;
 	filters?: SearchFilters;
+	// False when no embedding model answered: title and text matches only
+	semantic_available?: boolean;
 }
