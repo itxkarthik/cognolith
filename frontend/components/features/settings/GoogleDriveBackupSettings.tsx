@@ -110,6 +110,19 @@ function operationLabel(operation: WorkspaceBackup): string {
   return `${noun[0].toUpperCase()}${noun.slice(1)} complete`;
 }
 
+function isNotConfigured(error: unknown): boolean {
+  return error instanceof APIRequestError && error.errorCode === "GOOGLE_DRIVE_NOT_CONFIGURED";
+}
+
+/**
+ * The error for a failed status refresh, or null when the card already says it: "not
+ * configured" shown next to the "Backup is unavailable" panel. Any other failure, or a
+ * stale configured status on screen, still gets its message.
+ */
+export function statusErrorMessage(error: unknown, shown: Pick<GoogleDriveBackupStatus, "configured">): string | null {
+  return isNotConfigured(error) && !shown.configured ? null : safeBackupError(error);
+}
+
 function safeBackupError(error: unknown): string {
   if (error instanceof APIRequestError) {
     if (error.errorCode === "GOOGLE_DRIVE_REAUTHORIZATION_REQUIRED") {
@@ -505,16 +518,12 @@ export function GoogleDriveBackupSettings() {
     if (result.statusError) {
       const fallbackStatus = {
         ...EMPTY_BACKUP_STATUS,
-        configured:
-          !(result.statusError instanceof APIRequestError) ||
-          result.statusError.errorCode !== "GOOGLE_DRIVE_NOT_CONFIGURED",
+        configured: !isNotConfigured(result.statusError),
       };
       const shown = result.status ?? fallbackStatus;
       setStatus(shown);
       setBackups(result.backups);
-      // Not configured is a state, not a failure, once the card's "Backup is unavailable"
-      // panel says it; a stale configured status on screen still needs the error
-      if (shown.configured) setError(safeBackupError(result.statusError));
+      setError(statusErrorMessage(result.statusError, shown));
       setIsLoading(false);
       return;
     }

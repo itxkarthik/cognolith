@@ -245,6 +245,9 @@ function Palette({ actions, onRun }: { actions: Command[]; onRun: (command: Comm
         })}
         {commands.length === 0 ? (
           <li className="px-2 py-6 text-center text-sm text-muted-foreground">{isSearching ? "Searching…" : searchFailure ?? "Nothing found"}</li>
+        ) : searchFailure ? (
+          // Matching actions fill the list, but a failed search must still say so
+          <li role="status" className="px-2 py-2 text-xs text-muted-foreground">{searchFailure}</li>
         ) : null}
       </ul>
     </div>

@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { GoogleDriveBackupStatus, WorkspaceBackup } from "@/lib/api/backups";
 
+import { APIRequestError } from "@/lib/api/client";
+
 import {
   GoogleDriveBackupSettingsView,
   shouldPollBackupOperation,
+  statusErrorMessage,
 } from "./GoogleDriveBackupSettings";
 import { RestoreConfirmationContent } from "./RestoreBackupDialog";
 
@@ -220,5 +223,29 @@ describe("restore confirmation", () => {
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('aria-live="assertive"');
     expect(markup).toContain("Restore preview failed.");
+  });
+});
+
+describe("statusErrorMessage", () => {
+  const notConfigured = new APIRequestError("Google Drive backups are not configured.", {
+    statusCode: 503,
+    errorCode: "GOOGLE_DRIVE_NOT_CONFIGURED",
+  });
+  const unreachable = new APIRequestError("Network Error");
+
+  it("stays quiet when the unavailable panel already says Drive is not configured", () => {
+    expect(statusErrorMessage(notConfigured, { configured: false })).toBeNull();
+  });
+
+  it("reports not configured when a stale configured status is on screen", () => {
+    expect(statusErrorMessage(notConfigured, { configured: true })).toBe(
+      "Google Drive backup is not configured for this installation."
+    );
+  });
+
+  it("reports any other failed refresh, even on the unavailable panel", () => {
+    expect(statusErrorMessage(unreachable, { configured: false })).toBe(
+      "The backup request could not be completed. Refresh and try again."
+    );
   });
 });
