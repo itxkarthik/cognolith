@@ -2,6 +2,8 @@
 
 import { Loader2, Search } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+
 interface SearchBarProps {
   query: string;
   isLoading?: boolean;
@@ -12,31 +14,31 @@ interface SearchBarProps {
 export function SearchBar({ query, isLoading = false, onQueryChange, onSubmit }: SearchBarProps) {
   return (
     <form
+      role="search"
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
-      className="flex flex-wrap items-center gap-2"
+      className="flex items-center gap-2 rounded-lg border border-[var(--hairline-strong)] bg-panel p-1.5 pl-3 focus-within:border-sage/50"
     >
-      <div className="relative w-full max-w-2xl">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search across documents, notes, and chat conversations"
-          className="w-full rounded-sm border border-border bg-muted py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
-        />
-      </div>
-
-      <button
-        type="submit"
-        disabled={isLoading || !query.trim()}
-        className="inline-flex items-center gap-2 rounded-sm border border-border bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+      <Search aria-hidden="true" className="size-4 shrink-0 text-mute" strokeWidth={1.75} />
+      <label htmlFor="global-search" className="sr-only">
         Search
-      </button>
+      </label>
+      <input
+        id="global-search"
+        type="search"
+        value={query}
+        autoFocus
+        maxLength={500}
+        onChange={(event) => onQueryChange(event.target.value)}
+        placeholder="Search notes, documents and chats"
+        className="h-8 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-mute"
+      />
+      <Button type="submit" size="sm" disabled={isLoading || !query.trim()}>
+        {isLoading ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+        Search
+      </Button>
     </form>
   );
 }

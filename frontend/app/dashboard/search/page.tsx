@@ -1,13 +1,14 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { RefreshCw } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { globalSearch, searchErrorMessage, type SearchEntityType } from "@/lib/api/search";
 import { SearchBar } from "@/components/features/search/SearchBar";
 import { SearchFilters } from "@/components/features/search/SearchFilters";
 import { SearchResults } from "@/components/features/search/SearchResults";
+import { PageHeader, PagePanel } from "@/components/layout/PagePanel";
+import { Button } from "@/components/ui/button";
 import type { SearchResultItem } from "@/types";
 
 const DEFAULT_TYPES: SearchEntityType[] = ["document", "note", "chat"];
@@ -79,99 +80,57 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
   const hasNext = page * pageSize < total;
 
   return (
-    <div className="space-y-5">
-      <section className="border border-border bg-background p-6">
-        <p className="text-xs text-muted-foreground">Discovery</p>
-        <h1 className="mt-2 text-3xl font-bold text-foreground">Global Search</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Find matching context across documents, notes, and chat sessions.</p>
-
-        <div className="mt-4">
-          <SearchBar
-            query={query}
-            isLoading={isLoading}
-            onQueryChange={setQuery}
-            onSubmit={() => {
-              void runSearch(1);
+    <PagePanel>
+      <PageHeader title="Search" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
+          <SearchBar query={query} isLoading={isLoading} onQueryChange={setQuery} onSubmit={() => void runSearch(1)} />
+          <SearchFilters
+            selectedTypes={selectedTypes}
+            onToggleType={(type) => {
+              // At least one type stays selected
+              if (selectedTypes.includes(type) && selectedTypes.length === 1) return;
+              const next = selectedTypes.includes(type) ? selectedTypes.filter((item) => item !== type) : [...selectedTypes, type];
+              setSelectedTypes(next);
+              if (query.trim()) void runSearch(1, next);
             }}
           />
-        </div>
-      </section>
 
-      <SearchFilters
-        selectedTypes={selectedTypes}
-        onToggleType={(type) => {
-          setSelectedTypes((previous) => {
-            let next: SearchEntityType[];
-            if (previous.includes(type)) {
-              if (previous.length === 1) return previous;
-              next = previous.filter((item) => item !== type);
-            } else {
-              next = [...previous, type];
-            }
+          {error ? (
+            <div role="alert" className="flex items-center gap-3 text-danger">
+              {error}
+              <Button variant="outline" size="sm" onClick={() => void runSearch(page)}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <>
+              {!semanticAvailable && !isLoading ? (
+                <p className="flex items-center gap-2 font-mono text-[11.5px] text-mute">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-warn" />
+                  No embedding model, so these are title and text matches only.
+                </p>
+              ) : null}
+              <SearchResults query={query} results={results} total={total} isLoading={isLoading} />
+            </>
+          )}
 
-            if (query.trim()) {
-              void runSearch(1, next);
-            }
-
-            return next;
-          });
-        }}
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            void runSearch(1);
-          }}
-          className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted px-3 py-2 text-xs text-foreground hover:bg-accent"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh Results
-        </button>
-      </div>
-
-      {error ? (
-        <p role="alert" className="rounded-sm border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{error}</p>
-      ) : (
-        <>
-          {!semanticAvailable && !isLoading ? (
-            <p className="rounded-sm border border-border bg-muted p-3 text-sm text-muted-foreground">
-              Search by meaning isn&apos;t available right now, so these are title and text matches only.
-            </p>
+          {total > pageSize ? (
+            <nav aria-label="Pages" className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={!hasPrev || isLoading} onClick={() => void runSearch(page - 1)}>
+                Previous
+              </Button>
+              <span className="font-mono text-xs text-mute">
+                page {page} of {Math.ceil(total / pageSize)}
+              </span>
+              <Button variant="outline" size="sm" disabled={!hasNext || isLoading} onClick={() => void runSearch(page + 1)}>
+                Next
+              </Button>
+            </nav>
           ) : null}
-          <SearchResults query={query} results={results} total={total} isLoading={isLoading} />
-        </>
-      )}
-
-      {total > pageSize ? (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={!hasPrev || isLoading}
-            onClick={() => {
-              if (hasPrev) void runSearch(page - 1);
-            }}
-            className="rounded-sm border border-border bg-muted px-3 py-2 text-xs text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Previous
-          </button>
-
-          <p className="text-xs text-muted-foreground">Page {page}</p>
-
-          <button
-            type="button"
-            disabled={!hasNext || isLoading}
-            onClick={() => {
-              if (hasNext) void runSearch(page + 1);
-            }}
-            className="rounded-sm border border-border bg-muted px-3 py-2 text-xs text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Next
-          </button>
         </div>
-      ) : null}
-    </div>
+      </div>
+    </PagePanel>
   );
 }
 
@@ -184,7 +143,7 @@ function SearchPageContent() {
 
 export default function SearchPage() {
   return (
-    <Suspense fallback={<div className="border border-border bg-background p-6 text-sm text-muted-foreground">Loading search...</div>}>
+    <Suspense fallback={null}>
       <SearchPageContent />
     </Suspense>
   );
