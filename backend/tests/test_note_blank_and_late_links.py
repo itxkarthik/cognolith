@@ -93,3 +93,28 @@ def test_renaming_a_note_away_drops_the_links_to_its_old_title(
     )
 
     assert _links_to(session, target) == set()
+
+
+def test_a_note_with_a_related_link_from_a_linking_note_still_saves(
+    session: Session, user: User
+) -> None:
+    # The table holds one link per note pair: a "related" link must not get a second one
+    target = _note(session, user, "Packing")
+    source = create_note(
+        session=session,
+        current_user=user,
+        payload=NoteCreate(title="Trip plans", content="See [[Packing list]].", linked_note_ids=[target]),
+    )
+
+    update_note(
+        session=session, current_user=user, note_id=target, payload=NoteUpdate(title="Packing list")
+    )
+    update_note(
+        session=session, current_user=user, note_id=target, payload=NoteUpdate(content="socks")
+    )
+
+    session.expire_all()
+    links = session.exec(select(NoteLinks).where(NoteLinks.target_note_id == target)).all()
+    assert [(link.source_note_id, link.link_type) for link in links] == [
+        (source.id, NoteLinkType.related)
+    ]
