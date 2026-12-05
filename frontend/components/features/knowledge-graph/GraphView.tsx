@@ -39,6 +39,21 @@ export function KindDot({ kind }: { kind: NodeKind }) {
   );
 }
 
+/**
+ * Fits the graph to the canvas and centres it, keeping labels readable on phones and few nodes from looming.
+ * The phone check is the screen, not the canvas: side panels make a desktop canvas narrow too.
+ */
+function fitGraph(cy: cytoscape.Core) {
+  cy.fit(undefined, 48);
+  if (cy.zoom() < 0.75 && window.matchMedia("(max-width: 767px)").matches) {
+    cy.zoom(0.75);
+    cy.center();
+  } else if (cy.zoom() > 1.25) {
+    cy.zoom(1.25);
+    cy.center();
+  }
+}
+
 /** The note graph canvas. `header` floats over its top edge. */
 export function GraphView({ header, onNodeClick }: { header?: ReactNode; onNodeClick?: (key: string) => void }) {
   const { graphData, canvas, selectedKey, setSelectedKey, isLoading, error, resetFilters } = useGraph();
@@ -124,21 +139,23 @@ export function GraphView({ header, onNodeClick }: { header?: ReactNode; onNodeC
         { selector: "edge.parent, edge.child", style: { "line-style": "dashed" } },
         { selector: "edge.selected", style: { width: 1.75, "line-color": token("--sage") } },
       ],
-      layout: { name: "cose-bilkent", animate: false, nodeRepulsion: 9000, idealEdgeLength: 120, padding: 48 } as cytoscape.LayoutOptions,
+      // Strong gravity keeps unlinked notes near the rest; spread out, the fit shrinks every label to unreadable
+      layout: {
+        name: "cose-bilkent",
+        animate: false,
+        nodeRepulsion: 6000,
+        idealEdgeLength: 100,
+        gravity: 2.5,
+        gravityRange: 1,
+        nodeDimensionsIncludeLabels: true,
+        padding: 48,
+      } as cytoscape.LayoutOptions,
       wheelSensitivity: 0.2,
       minZoom: 0.2,
       maxZoom: 2,
     });
     cyRef.current = cy;
-    // A fitted graph on a phone can shrink labels past reading; keep them legible and centred instead
-    if (cy.zoom() < 0.75 && cy.width() < 600) {
-      cy.zoom(0.75);
-      cy.center();
-    } else if (cy.zoom() > 1.25) {
-      // A few nodes would otherwise fill the canvas with oversized pills
-      cy.zoom(1.25);
-      cy.center();
-    }
+    fitGraph(cy);
     cy.on("tap", "node", (event) => {
       const key: string = event.target.id();
       setSelectedKey(key);
@@ -147,10 +164,23 @@ export function GraphView({ header, onNodeClick }: { header?: ReactNode; onNodeC
     cy.on("tap", (event) => {
       if (event.target === cy) setSelectedKey(null);
     });
-    const observer = new ResizeObserver(() => cy.resize());
-    observer.observe(containerRef.current);
+    // The panels around the canvas settle after the first fit, so re-fit on resize until the reader pans or zooms
+    const container = containerRef.current;
+    let touched = false;
+    const touch = () => {
+      touched = true;
+    };
+    container.addEventListener("pointerdown", touch);
+    container.addEventListener("wheel", touch, { passive: true });
+    const observer = new ResizeObserver(() => {
+      cy.resize();
+      if (!touched) fitGraph(cy);
+    });
+    observer.observe(container);
     return () => {
       observer.disconnect();
+      container.removeEventListener("pointerdown", touch);
+      container.removeEventListener("wheel", touch);
       cy.destroy();
       cyRef.current = null;
     };
@@ -223,7 +253,7 @@ export function GraphView({ header, onNodeClick }: { header?: ReactNode; onNodeC
         <button type="button" className={`${zoomButton} border-t border-border`} aria-label="Zoom out" onClick={() => zoom(0.8)}>
           <Minus aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </button>
-        <button type="button" className={`${zoomButton} border-t border-border`} aria-label="Fit to screen" onClick={() => cyRef.current?.fit(undefined, 48)}>
+        <button type="button" className={`${zoomButton} border-t border-border`} aria-label="Fit to screen" onClick={() => cyRef.current && fitGraph(cyRef.current)}>
           <Maximize aria-hidden="true" className="size-3.5" strokeWidth={2} />
         </button>
       </div>
