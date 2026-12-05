@@ -7,6 +7,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUser, SessionDep
+from app.api.routes.notes import to_note_response
 from app.models.chat import ChatGenerationStatus, ChatMessages, ChatRole, ChatSession
 from app.schemas.chat import (
     ChatCreate,
@@ -118,31 +119,6 @@ def _require_id(value: int | None, entity_name: str) -> int:
     if value is None:
         raise RuntimeError(f"{entity_name} must be persisted before serialization")
     return value
-
-
-def _to_note_response(note: Any) -> NoteResponse:
-    return NoteResponse(
-        id=note.id,
-        user_id=note.user_id,
-        folder_id=note.folder_id,
-        title=note.title,
-        content=note.content,
-        content_type=note.content_type,
-        summary=note.summary,
-        keywords=note.keywords or [],
-        tag_ids=[tag.id for tag in note.tags],
-        linked_note_ids=[link.target_note_id for link in note.source_links],
-        version=note.version,
-        revision=note.revision,
-        is_favorite=note.is_favorite,
-        is_archived=note.is_archived,
-        is_pinned=note.is_pinned,
-        is_deleted=note.is_deleted,
-        linked_document_id=note.linked_document_id,
-        linked_chat_session_id=note.linked_chat_session_id,
-        created_at=note.created_at,
-        updated_at=note.updated_at,
-    )
 
 
 @router.post(
@@ -423,4 +399,4 @@ def convert_chat_to_note_endpoint(
         title=body.title,
         folder_id=body.folder_id,
     )
-    return _to_note_response(note)
+    return to_note_response(note)

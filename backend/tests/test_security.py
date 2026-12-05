@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.utils.validators import (
-    sanitize_plain_text,
     validate_no_sql_injection,
     validate_no_xss,
 )
@@ -56,12 +55,6 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="Potential SQL injection detected"):
             validate_no_sql_injection("' UNION SELECT * FROM users")
 
-    def test_sanitize_plain_text(self):
-        """Plain text should be HTML-escaped and cleaned."""
-        result = sanitize_plain_text("<script>alert('xss')</script>")
-        assert result is not None
-        assert "<script>" not in result
-        assert "&lt;script&gt;" in result
 
 class TestNoteValidation:
     """Test validation on Note endpoints."""
@@ -238,93 +231,3 @@ class TestCombinedSecurity:
         # Should fail at authentication level, not validation
         # (because we're using fake token, but validation passed)
         assert response.status_code in [401, 403, 404, 422]
-
-
-def manual_test_xss_blocking():
-    """Manual test to verify XSS blocking works."""
-    print("\n" + "=" * 70)
-    print("MANUAL TEST: XSS BLOCKING")
-    print("=" * 70)
-
-    test_cases = [
-        ("<script>alert('xss')</script>", "Script tag"),
-        ("javascript:alert(1)", "JavaScript protocol"),
-        ("<img onerror='alert(1)'>", "Event handler"),
-        ("<iframe src='evil.com'></iframe>", "Iframe"),
-        ("<object data='evil.swf'></object>", "Object tag"),
-    ]
-
-    for payload, description in test_cases:
-        try:
-            validate_no_xss(payload)
-            print(f"❌ FAILED: {description} - NOT BLOCKED")
-        except ValueError:
-            print(f"✅ PASSED: {description} - BLOCKED")
-
-
-def manual_test_sql_injection_blocking():
-    """Manual test to verify SQL injection blocking works."""
-    print("\n" + "=" * 70)
-    print("MANUAL TEST: SQL INJECTION BLOCKING")
-    print("=" * 70)
-
-    test_cases = [
-        ("' OR '1'='1", "Classic OR injection"),
-        ("; DROP TABLE users; --", "DROP TABLE injection"),
-        ("' UNION SELECT * FROM users", "UNION injection"),
-        ("admin'--", "Comment injection"),
-    ]
-
-    for payload, description in test_cases:
-        try:
-            validate_no_sql_injection(payload)
-            print(f"❌ FAILED: {description} - NOT BLOCKED")
-        except ValueError:
-            print(f"✅ PASSED: {description} - BLOCKED")
-
-
-def manual_test_sanitization():
-    """Manual test to verify sanitization works."""
-    print("\n" + "=" * 70)
-    print("MANUAL TEST: SANITIZATION")
-    print("=" * 70)
-
-    # Test plain text sanitization
-    text = "<script>alert('xss')</script>"
-    sanitized = sanitize_plain_text(text)
-    assert sanitized is not None
-    print(f"Plain text input: {text}")
-    print(f"Sanitized output: {sanitized}")
-    assert "<script>" not in sanitized
-    print("✅ PASSED: Script tags escaped\n")
-
-
-def manual_test_csrf_token():
-    """Manual test to verify CSRF token generation works."""
-    print("\n" + "=" * 70)
-    print("MANUAL TEST: CSRF TOKEN GENERATION")
-    print("=" * 70)
-
-    response = client.get("/api/v1/csrf-token")
-    print(f"Response status: {response.status_code}")
-    assert response.status_code == 200
-
-    data = response.json()
-    print(f"CSRF token received: {data.get('csrf_token')[:20]}...")
-    print(f"Header name: {data.get('header_name')}")
-    assert "csrf_token" in data
-    assert len(data["csrf_token"]) > 20
-    print("✅ PASSED: CSRF token generated\n")
-
-
-if __name__ == "__main__":
-    print("Running manual security tests...")
-
-    manual_test_xss_blocking()
-    manual_test_sql_injection_blocking()
-    manual_test_sanitization()
-    manual_test_csrf_token()
-
-    print("\n" + "=" * 70)
-    print("ALL MANUAL TESTS COMPLETED")
-    print("=" * 70)

@@ -1,31 +1,6 @@
-"""Input sanitization and attack-pattern checks used by the Pydantic schemas."""
+"""Attack-pattern checks used by the Pydantic schemas."""
 
-import html
 import re
-
-
-def sanitize_plain_text(text: str | None) -> str | None:
-    """
-    Sanitize plain text to prevent injection attacks.
-
-    This escapes HTML entities and removes control characters.
-
-    Args:
-        text: Text to sanitize
-
-    Returns:
-        Sanitized text or None
-    """
-    if text is None:
-        return None
-
-    # Escape HTML entities
-    text = html.escape(text)
-
-    # Remove control characters (except newlines and tabs)
-    text = "".join(char for char in text if ord(char) >= 32 or char in "\n\t\r")
-
-    return text.strip()
 
 
 def validate_no_xss(value: str | None) -> str | None:
@@ -99,5 +74,3 @@ def validate_no_sql_injection(value: str | None) -> str | None:
 
 
 # Pydantic field validators (ready to use in models)
-
-
