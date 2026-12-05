@@ -31,3 +31,10 @@ export const useAuthStore = create<AuthState>((set) => ({
 	},
 	setHasHydrated: (hasHydrated) => set({ hasHydrated }),
 }));
+
+/** Runs `reset` when the signed-in account changes (sign-out, an expired session, or another account), so no store keeps its data */
+export function onAccountChange(reset: () => void): void {
+	useAuthStore.subscribe((state, previous) => {
+		if (previous.user && state.user?.id !== previous.user.id) reset();
+	});
+}

@@ -18,6 +18,7 @@ import type {
 	ChatSessionSummary,
 	NoteResponse,
 } from "@/types";
+import { onAccountChange } from "@/store/authStore";
 import {
 	beginChatRequest,
 	endChatRequest,
@@ -385,3 +386,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		set({ error: null });
 	},
 }));
+
+onAccountChange(() => {
+	activeControllers.forEach((controller) => controller.abort());
+	activeControllers.clear();
+	latestSessionsRequest += 1;
+	useChatStore.setState(useChatStore.getInitialState(), true);
+});

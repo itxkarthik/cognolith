@@ -30,7 +30,7 @@ import type {
 	NoteUpdate,
 	TagCreate,
 } from "@/types";
-import { useAuthStore } from "@/store/authStore";
+import { onAccountChange, useAuthStore } from "@/store/authStore";
 
 type NotesViewMode = "grid" | "list";
 
@@ -137,7 +137,9 @@ function buildListQuery(filters: NoteFilters, params: Partial<ListNotesParams> =
 const replaceNote = (notes: NoteResponse[], changed: NoteResponse) =>
 	notes.map((note) => (note.id === changed.id ? changed : note));
 
-let allNotesLoad: Promise<NoteResponse[]> | null = null;
+// Calls in the same moment share one load; only the newest load may write the list
+let allNotesBatch: Promise<NoteResponse[]> | null = null;
+let latestAllNotesLoad = 0;
 
 export const useNoteStore = create<NoteState>((set, get) => ({
 	notes: [],
@@ -374,16 +376,16 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	},
 
 	refreshAllNotes: () => {
-		// The sidebar, the notes page and its list ask at the same moment; they share one load
-		allNotesLoad ??= listAllNotes()
-			.then((notes) => {
-				set({ allNotes: notes });
-				return notes;
-			})
-			.finally(() => {
-				allNotesLoad = null;
-			});
-		return allNotesLoad;
+		// The sidebar, the notes page and its list ask in the same moment on load and share one request.
+		// A call after a change starts its own, so it never reuses a load begun before the change.
+		allNotesBatch ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
+			allNotesBatch = null;
+			const load = ++latestAllNotesLoad;
+			const notes = await listAllNotes();
+			if (load === latestAllNotesLoad) set({ allNotes: notes });
+			return notes;
+		});
+		return allNotesBatch;
 	},
 
 	setSearch: (search) => {
@@ -429,6 +431,12 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		set({ error: null });
 	},
 }));
+
+onAccountChange(() => {
+	allNotesBatch = null;
+	latestAllNotesLoad += 1; // a load still running for the last account is dropped
+	useNoteStore.setState(useNoteStore.getInitialState(), true);
+});
 
 const NOTE_URL = /^\/notes\/(\d+)$/;
 

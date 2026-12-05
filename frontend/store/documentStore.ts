@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/documents";
 import { restoreFromTrash } from "@/lib/api/trash";
 import { showTrashedToast } from "@/lib/utils/undoToast";
+import { onAccountChange } from "@/store/authStore";
 import type { DocumentResponse } from "@/types";
 
 interface DocumentState {
@@ -155,3 +156,5 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 		set({ error: null });
 	},
 }));
+
+onAccountChange(() => useDocumentStore.setState(useDocumentStore.getInitialState(), true));

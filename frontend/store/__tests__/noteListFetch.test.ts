@@ -10,6 +10,7 @@ vi.mock("@/lib/api/notes", () => ({
 }));
 
 const { useNoteStore } = await import("../noteStore");
+const { useAuthStore } = await import("../authStore");
 
 const page = (...ids: number[]) => ({ data: ids.map((id) => ({ id, title: `n${id}` }) as NoteResponse), count: ids.length });
 
@@ -55,4 +56,30 @@ describe("note list fetches", () => {
     expect(useNoteStore.getState().allNotes.map((note) => note.id)).toEqual([1, 2, 3]);
     expect(useNoteStore.getState().notes.map((note) => note.id)).toEqual([1, 2, 3]);
   });
+
+  it("give a refresh after a change its own load, which an older reply cannot overwrite", async () => {
+    let finishOld!: (value: ReturnType<typeof page>) => void;
+    listNotes.mockClear().mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve))).mockResolvedValueOnce(page(1, 2, 4));
+
+    const old = useNoteStore.getState().refreshAllNotes();
+    await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(1));
+    // A note is restored while that load is still running
+    await useNoteStore.getState().refreshAllNotes();
+    finishOld(page(1, 2));
+    await old;
+
+    expect(listNotes).toHaveBeenCalledTimes(2);
+    expect(useNoteStore.getState().allNotes.map((note) => note.id)).toEqual([1, 2, 4]);
+  });
+
+  it("forget the last account's notes when it signs out", () => {
+    useAuthStore.setState({ user: { id: 1 } as never, isAuthenticated: true });
+    useNoteStore.setState({ allNotes: page(1).data, notes: page(1).data, selectedNote: page(1).data[0] });
+
+    useAuthStore.getState().clearAuth();
+
+    const state = useNoteStore.getState();
+    expect([state.allNotes, state.notes, state.selectedNote]).toEqual([[], [], null]);
+  });
 });
+
