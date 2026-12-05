@@ -14,10 +14,12 @@ export async function POST(request: NextRequest) {
 	try {
 		const payload: ErrorPayload = await request.json();
 
+		// Anyone can post here, so each field is cut short to keep a flood out of the log
+		const clip = (value: unknown) => String(value ?? "").slice(0, 500);
 		console.error("[Client Error Report]", {
-			message: payload.message,
-			timestamp: payload.timestamp,
-			url: payload.url,
+			message: clip(payload.message),
+			timestamp: clip(payload.timestamp).slice(0, 40),
+			url: clip(payload.url),
 		});
 
 		return NextResponse.json(
