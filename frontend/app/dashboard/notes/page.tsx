@@ -663,14 +663,6 @@ function NotesWorkspace() {
     [selectedNote, treeNotes]
   );
 
-  const selectLinkedNote = useCallback(
-    (note: NoteResponse) => {
-      setFolderFilter(note.folder_id ?? null);
-      setSelectedNote(note);
-    },
-    [setFolderFilter, setSelectedNote]
-  );
-
   const navigateToHeading = useCallback(
     (offset: number) => {
       window.dispatchEvent(new CustomEvent<number>("note-editor:navigate", { detail: offset }));
@@ -678,8 +670,8 @@ function NotesWorkspace() {
     []
   );
 
+  // Opening a note leaves the list as the reader set it, like a file explorer
   const selectNote = (note: NoteResponse) => {
-    setFolderFilter(note.folder_id ?? null);
     setSelectedNote(note);
     setPhoneView("editor");
   };
@@ -712,7 +704,7 @@ function NotesWorkspace() {
       backlinks={backlinks}
       onSelectNote={(note) => {
         setDetailsSheetOpen(false);
-        selectLinkedNote(note);
+        setSelectedNote(note);
       }}
       onNavigateHeading={(offset) => {
         setDetailsSheetOpen(false);
