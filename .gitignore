@@ -82,3 +82,6 @@ docs
 .superpowers/
 backup-temp/
 recovery-journal.json
+
+# impeccable design hook config
+.impeccable/
