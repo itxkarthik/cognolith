@@ -10,9 +10,9 @@ import { GraphView, KindDot } from "@/components/features/knowledge-graph/GraphV
 import { PagePanel } from "@/components/layout/PagePanel";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { type GraphFilters, GraphProvider, useGraph } from "@/context/GraphContext";
+import { DEFAULT_FILTERS, type GraphFilters, GraphProvider, useGraph } from "@/context/GraphContext";
 import { createNoteLink, fetchFullGraph, fetchLinkSuggestions, type LinkSuggestion, rebuildGraphFromWikiLinks } from "@/lib/api/graph";
-import { buildCanvas, type EdgeKind, type NodeKind, nodeKey } from "@/lib/graphCanvas";
+import { buildCanvas, type EdgeKind, nodeKey } from "@/lib/graphCanvas";
 
 type Canvas = ReturnType<typeof buildCanvas>;
 import { cn } from "@/lib/utils/cn";
@@ -27,13 +27,7 @@ const LINK_LABEL: Record<EdgeKind, string> = {
   tag: "tag",
 };
 const heading = "font-mono text-[11px] font-medium tracking-[0.02em] text-mute";
-const ALL: GraphFilters = {
-  kinds: new Set<NodeKind>(["note", "document", "tag"]),
-  linkTypes: new Set(["related", "referenced", "parent", "child"]),
-  unlinkedOnly: false,
-  showArchived: true,
-  depth: "all",
-};
+const ALL: GraphFilters = { ...DEFAULT_FILTERS, showArchived: true };
 
 // Tailwind needs whole class names, so each pane combination is spelled out
 const COLUMNS = {
@@ -43,7 +37,7 @@ const COLUMNS = {
   none: "min-[1200px]:grid-cols-1",
 };
 
-/** Notes that mention the selected note's title, each with a button that links it. Keyed by note, so it starts fresh per note. */
+/** Notes that mention the selected note's title, each with a button that links it. Keyed by note and link count, so it reloads after any new link. */
 function SuggestedLinks({ noteId, title, onLinked }: { noteId: number; title: string; onLinked: () => void }) {
   const [suggestions, setSuggestions] = useState<LinkSuggestion[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -179,7 +173,7 @@ function NodeDetails({ full, onLinked }: { full: Canvas | null; onLinked: () => 
         <>
           <div className="flex flex-col gap-2 border-b border-border px-4 py-3.5">
             <h3 className={heading}>SUGGESTED LINK</h3>
-            <SuggestedLinks key={note.id} noteId={note.id} title={note.title || "Untitled"} onLinked={onLinked} />
+            <SuggestedLinks key={`${note.id}:${graphData.edges.length}`} noteId={note.id} title={note.title || "Untitled"} onLinked={onLinked} />
           </div>
 
           <form

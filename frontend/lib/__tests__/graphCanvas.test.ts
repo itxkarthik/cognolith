@@ -23,7 +23,6 @@ const data: GraphData = {
 
 const filters = (overrides: Partial<CanvasFilters> = {}): CanvasFilters => ({
   kinds: new Set(["note", "document", "tag"]),
-  linkTypes: new Set(["related", "referenced", "parent", "child"]),
   unlinkedOnly: false,
   showArchived: false,
   depth: "all",

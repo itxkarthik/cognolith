@@ -24,18 +24,12 @@ export interface CanvasEdge {
 
 export interface CanvasFilters {
   kinds: Set<NodeKind>;
-  linkTypes: Set<string>;
   unlinkedOnly: boolean;
   showArchived: boolean;
   depth: Depth;
 }
 
 export const nodeKey = (kind: NodeKind, id: number) => `${kind}:${id}`;
-
-export function parseNodeKey(key: string): { kind: NodeKind; id: number } {
-  const [kind, id] = key.split(":");
-  return { kind: kind as NodeKind, id: Number(id) };
-}
 
 /** Nodes within `depth` hops of `start`, walking edges in either direction. */
 function within(start: string, depth: number, edges: CanvasEdge[]): Set<string> {
@@ -69,9 +63,12 @@ export function buildCanvas(data: GraphData, filters: CanvasFilters, focusKey: s
   data.tags?.forEach((tag) => add("tag", tag.id, `#${tag.name}`));
 
   let edges: CanvasEdge[] = [
-    ...data.edges
-      .filter((edge) => filters.linkTypes.has(edge.link_type))
-      .map((edge) => ({ key: `link:${edge.id}`, source: nodeKey("note", edge.source_note_id), target: nodeKey("note", edge.target_note_id), kind: edge.link_type })),
+    ...data.edges.map((edge) => ({
+      key: `link:${edge.id}`,
+      source: nodeKey("note", edge.source_note_id),
+      target: nodeKey("note", edge.target_note_id),
+      kind: edge.link_type,
+    })),
     ...(data.note_documents ?? []).map((pair) => ({
       key: `mention:${pair.note_id}:${pair.target_id}`,
       source: nodeKey("note", pair.note_id),

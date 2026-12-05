@@ -54,9 +54,8 @@ export interface GraphData {
 
 export type GraphFilters = CanvasFilters;
 
-const DEFAULT_FILTERS: GraphFilters = {
+export const DEFAULT_FILTERS: GraphFilters = {
   kinds: new Set<NodeKind>(['note', 'document', 'tag']),
-  linkTypes: new Set(['related', 'referenced', 'parent', 'child']),
   unlinkedOnly: false,
   showArchived: false,
   depth: 'all',
@@ -76,7 +75,6 @@ interface GraphContextType {
   setSelectedKey: (key: string | null) => void;
   setFilters: (filters: Partial<GraphFilters>) => void;
   toggleKind: (kind: NodeKind) => void;
-  toggleLinkTypeFilter: (linkType: string) => void;
   resetFilters: () => void;
 
   /** What the canvas draws after filters (and depth from the selected node) */
@@ -100,10 +98,6 @@ export const GraphProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setFilters = useCallback((next: Partial<GraphFilters>) => setFiltersState((prev) => ({ ...prev, ...next })), []);
   const toggleKind = useCallback((kind: NodeKind) => setFiltersState((prev) => ({ ...prev, kinds: toggled(prev.kinds, kind) })), []);
-  const toggleLinkTypeFilter = useCallback(
-    (linkType: string) => setFiltersState((prev) => ({ ...prev, linkTypes: toggled(prev.linkTypes, linkType) })),
-    []
-  );
   const resetFilters = useCallback(() => setFiltersState(DEFAULT_FILTERS), []);
 
   // Selection only reshapes the canvas when a depth is set, so picking a node doesn't re-lay out the whole graph
@@ -125,7 +119,6 @@ export const GraphProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSelectedKey,
     setFilters,
     toggleKind,
-    toggleLinkTypeFilter,
     resetFilters,
     canvas,
   };
