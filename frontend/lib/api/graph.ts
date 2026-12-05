@@ -1,25 +1,15 @@
-import type { GraphNode, GraphEdge } from "@/context/GraphContext";
+import type { GraphData } from "@/context/GraphContext";
 import { apiClient } from "@/lib/api/client";
 
-export interface GraphAllResponse {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
+export interface GraphAllResponse extends GraphData {
   cursor?: string;
   has_more: boolean;
 }
 
-export interface GraphResponse {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  center_node_id?: number;
-}
-
-/**
- * Fetch the knowledge graph for a specific note (depth=1)
- */
-export async function fetchNoteGraph(noteId: number): Promise<GraphResponse> {
-  const response = await apiClient.get<GraphResponse>(`/notes/${noteId}/graph`);
-  return response.data;
+/** A note that mentions another note's title without linking to it */
+export interface LinkSuggestion {
+  id: number;
+  title: string;
 }
 
 /**
@@ -35,6 +25,11 @@ export async function fetchFullGraph(
   });
 
   const response = await apiClient.get<GraphAllResponse>(`/notes/graph/all?${params}`);
+  return response.data;
+}
+
+export async function fetchLinkSuggestions(noteId: number): Promise<LinkSuggestion[]> {
+  const response = await apiClient.get<LinkSuggestion[]>(`/notes/${noteId}/link-suggestions`);
   return response.data;
 }
 
@@ -61,9 +56,3 @@ export async function createNoteLink(
   await apiClient.post(`/notes/${sourceId}/links/${targetId}?${params}`);
 }
 
-/**
- * Delete a link between two notes
- */
-export async function deleteNoteLink(sourceId: number, targetId: number): Promise<void> {
-  await apiClient.delete(`/notes/${sourceId}/links/${targetId}`);
-}

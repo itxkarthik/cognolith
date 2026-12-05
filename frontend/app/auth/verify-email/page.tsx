@@ -1,12 +1,11 @@
 "use client";
 
 import { ClipboardEvent, FormEvent, KeyboardEvent, Suspense, useEffect, useRef, useState } from "react";
-import { MailCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
-import { Button, Card, CardContent } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { getCurrentUser, resendVerification, verifyEmail } from "@/lib/api/auth";
 import { formatVerificationCountdown, sanitizeVerificationCode } from "@/lib/verification";
 import { useAuthStore } from "@/store/authStore";
@@ -99,19 +98,13 @@ function VerifyEmailForm() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-background">
-        <CardContent className="p-8">
-          <div className="flex h-11 w-11 items-center justify-center rounded-sm border border-border bg-muted">
-            <MailCheck className="h-5 w-5 text-foreground" />
-          </div>
-          <p className="mt-5 text-xs text-muted-foreground">Account security</p>
-          <h1 className="mt-2 text-3xl font-bold text-foreground">Verify your email</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Enter the six-digit code sent to <span className="font-medium text-foreground">{email || "your email address"}</span>.
+    <div className="flex w-full max-w-[360px] flex-col">
+                    <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.025em]">Verify your email</h1>
+          <p className="mt-1.5 text-mute">
+            Enter the six-digit code sent to <span className="text-foreground">{email || "your email address"}</span>.
           </p>
 
-          <form onSubmit={onSubmit} className="mt-7 space-y-5">
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5">
             <div className="grid grid-cols-6 gap-2" onPaste={onPaste}>
               {digits.map((digit, index) => (
                 <input
@@ -119,7 +112,7 @@ function VerifyEmailForm() {
                   ref={(element) => { inputs.current[index] = element; }}
                   aria-label={`Verification digit ${index + 1}`}
                   autoComplete={index === 0 ? "one-time-code" : "off"}
-                  className="aspect-square min-w-0 border border-input bg-background text-center text-xl font-semibold text-foreground outline-none focus:border-foreground focus:ring-1 focus:ring-foreground"
+                  className="h-[46px] min-w-0 rounded-md border border-[var(--hairline-strong)] bg-panel text-center font-mono text-lg font-medium outline-none focus:border-sage focus:ring-[3px] focus:ring-sage/20"
                   inputMode="numeric"
                   maxLength={1}
                   value={digit}
@@ -129,8 +122,8 @@ function VerifyEmailForm() {
               ))}
             </div>
 
-            {error ? <div className="border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">{error}</div> : null}
-            {notice ? <div className="border border-border bg-muted px-4 py-3 text-sm text-foreground">{notice}</div> : null}
+            {error ? <div role="alert" className="text-danger">{error}</div> : null}
+            {notice ? <div role="status" className="text-mute">{notice}</div> : null}
 
             <Button type="submit" disabled={isSubmitting || digits.some((digit) => !digit)} className="w-full">
               {isSubmitting ? <LoadingSpinner /> : "Verify and continue"}
@@ -141,11 +134,9 @@ function VerifyEmailForm() {
             {isResending ? <LoadingSpinner /> : formatVerificationCountdown(countdown)}
           </Button>
 
-          <p className="mt-5 text-center text-sm text-muted-foreground">
-            Wrong address? <Link href="/auth/register" className="font-medium underline underline-offset-4">Create another account</Link>
+          <p className="mt-6 text-mute">
+            Wrong address? <Link href="/auth/register" className="text-sage hover:underline">Create another account</Link>
           </p>
-        </CardContent>
-      </Card>
     </div>
   );
 }

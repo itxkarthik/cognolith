@@ -17,7 +17,11 @@ function buildDecorations(view: EditorView): DecorationSet {
     enter(node) {
       const line = view.state.doc.lineAt(node.from);
       if (activeLines.has(line.number)) return;
-      if (hiddenMarks.has(node.name)) decorations.push(Decoration.replace({}).range(node.from, node.to));
+      if (hiddenMarks.has(node.name)) {
+        // "## " hides with its space, or the heading text starts indented
+        const end = node.name === "HeaderMark" && view.state.sliceDoc(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
+        decorations.push(Decoration.replace({}).range(node.from, end));
+      }
 
       const className = {
         ATXHeading1: "cm-live-atxheading1",
@@ -55,27 +59,29 @@ const livePreview = ViewPlugin.fromClass(class {
 }, { decorations: (value) => value.decorations });
 
 const theme = EditorView.theme({
-  "&": { minHeight: "560px", maxHeight: "calc(100dvh - 19rem)", backgroundColor: "var(--background)", color: "var(--foreground)", fontFamily: "inherit", fontSize: "14px" },
+  "&": { minHeight: "50dvh", backgroundColor: "transparent", color: "var(--foreground)", fontFamily: "inherit", fontSize: "var(--editor-size)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { overflow: "auto", fontFamily: "inherit" },
-  ".cm-content": { minHeight: "560px", padding: "24px", caretColor: "var(--foreground)" },
-  ".cm-line": { padding: "0", lineHeight: "1.75" },
+  ".cm-scroller": { overflow: "visible", fontFamily: "inherit" },
+  ".cm-content": { minHeight: "50dvh", padding: "4px 0 48px", caretColor: "var(--sage)" },
+  ".cm-line": { padding: "0", lineHeight: "var(--editor-leading)" },
   ".cm-gutters": { display: "none" },
-  ".cm-cursor": { borderLeftColor: "var(--foreground)" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "color-mix(in srgb, var(--foreground) 12%, transparent)" },
-  ".cm-live-atxheading1": { fontSize: "1.75rem", fontWeight: "700", lineHeight: "1.35" },
-  ".cm-live-atxheading2": { fontSize: "1.35rem", fontWeight: "700", lineHeight: "1.45" },
-  ".cm-live-atxheading3": { fontSize: "1.1rem", fontWeight: "600", lineHeight: "1.55" },
-  ".cm-live-strong": { fontWeight: "700" },
+  ".cm-cursor": { borderLeftColor: "var(--sage)", borderLeftWidth: "2px" },
+  ".cm-placeholder": { color: "var(--mute)" },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--sage-soft)" },
+  ".cm-live-atxheading1": { fontSize: "22px", fontWeight: "600", lineHeight: "30px", letterSpacing: "-0.015em" },
+  ".cm-live-atxheading2": { fontSize: "17px", fontWeight: "600", lineHeight: "24px" },
+  ".cm-live-atxheading3": { fontSize: "15px", fontWeight: "600", lineHeight: "24px" },
+  ".cm-live-strong": { fontWeight: "600" },
   ".cm-live-emphasis": { fontStyle: "italic" },
-  ".cm-live-code": { backgroundColor: "var(--muted)", border: "1px solid var(--border)", borderRadius: "2px", padding: "1px 4px" },
-  ".cm-live-link, .cm-live-wikilink": { color: "var(--foreground)", textDecoration: "underline" },
+  ".cm-live-code": { backgroundColor: "var(--panel)", border: "1px solid var(--border)", borderRadius: "4px", padding: "1px 4px", fontFamily: "var(--font-mono)", fontSize: "12.5px" },
+  ".cm-live-link": { color: "var(--sage)", textDecoration: "underline", textUnderlineOffset: "3px" },
+  ".cm-live-wikilink": { color: "var(--sage)", textDecoration: "underline dotted", textUnderlineOffset: "3px" },
 });
 
 const highlighting = HighlightStyle.define([
-  { tag: tags.heading, fontWeight: "700" }, { tag: tags.strong, fontWeight: "700" },
-  { tag: tags.emphasis, fontStyle: "italic" }, { tag: tags.monospace, fontFamily: "inherit" },
-  { tag: tags.link, textDecoration: "underline" }, { tag: tags.meta, color: "var(--muted-foreground)" },
+  { tag: tags.heading, fontWeight: "600" }, { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" }, { tag: tags.monospace, fontFamily: "var(--font-mono)" },
+  { tag: tags.link, textDecoration: "underline" }, { tag: tags.meta, color: "var(--mute)" },
 ]);
 
 export const markdownLivePreview: Extension = [livePreview, theme, syntaxHighlighting(highlighting)];

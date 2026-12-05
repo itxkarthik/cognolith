@@ -7,18 +7,13 @@ from sqlmodel import Session
 from app.ai.llm import build_chat_messages
 from app.ai.rag import (
     RAGContextSource,
-    WorkspaceInventoryEntry,
     _build_cited_sources_payload,
-    _build_context_chunks,
-    _build_sources_payload,
     _extract_citation_ids,
     _format_citation_context,
-    _format_workspace_inventory,
     _infer_citation_ids,
     _insert_inferred_citations,
     _is_casual_conversation,
     _load_workspace_inventory,
-    _merge_inventory_sources,
     _needs_history_for_retrieval,
     _needs_workspace_inventory,
     _repair_exact_terms,
@@ -35,37 +30,6 @@ from app.models.note import Notes
 
 
 class RAGNoteSourceTests(TestCase):
-    def setUp(self) -> None:
-        self.note_hit = NoteVectorSearchResult(
-            note_id=9,
-            title="Launch Plan",
-            content="The release window is Friday morning.",
-            score=0.72,
-            chunk_index=0,
-        )
-
-    def test_note_is_included_in_model_context(self) -> None:
-        context = _build_context_chunks(
-            chunk_hits=[],
-            note_hits=[self.note_hit],
-            document_map={},
-        )
-
-        self.assertEqual(len(context), 1)
-        self.assertIn("[Note: Launch Plan", context[0])
-        self.assertIn("Friday morning", context[0])
-
-    def test_note_is_exposed_as_a_source(self) -> None:
-        sources = _build_sources_payload(
-            chunk_hits=[],
-            note_hits=[self.note_hit],
-            document_map={},
-        )
-
-        self.assertEqual(sources["documents"], [])
-        self.assertEqual(sources["chunks"], [])
-        self.assertEqual(sources["notes"][0]["note_id"], 9)
-        self.assertEqual(sources["notes"][0]["title"], "Launch Plan")
 
     def test_context_is_internal_and_recent_history_is_preserved(self) -> None:
         messages = build_chat_messages(
@@ -177,26 +141,6 @@ class RAGNoteSourceTests(TestCase):
         self.assertFalse(context.is_follow_up)
         self.assertEqual(context.retrieval_query, "How far is the Moon?")
         self.assertEqual(context.prior_document_ids, ())
-
-    def test_inventory_context_and_sources_include_every_entry(self) -> None:
-        entries = [
-            WorkspaceInventoryEntry("document", 1, "Atlas", "A launch planning project."),
-            WorkspaceInventoryEntry("document", 2, "Beacon", "A reporting project."),
-            WorkspaceInventoryEntry("note", 3, "Cedar", "A research project."),
-        ]
-
-        context = _format_workspace_inventory(entries)
-        sources = {"documents": [], "chunks": [], "notes": []}
-        _merge_inventory_sources(sources=sources, inventory_entries=entries)
-
-        self.assertIn("Atlas", context)
-        self.assertIn("Beacon", context)
-        self.assertIn("Cedar", context)
-        self.assertEqual(
-            [document["title"] for document in sources["documents"]],
-            ["Atlas", "Beacon"],
-        )
-        self.assertEqual(sources["notes"][0]["title"], "Cedar")
 
     def test_workspace_inventory_uses_complete_document_content(self) -> None:
         complete_content = (

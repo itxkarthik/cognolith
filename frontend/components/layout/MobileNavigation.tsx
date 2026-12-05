@@ -3,132 +3,124 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Database,
+  ChevronRight,
   FileText,
   HelpCircle,
   Home,
-  Menu,
+  LogOut,
   MessageSquare,
-  NotebookPen,
+  MoonStar,
+  MoreHorizontal,
+  PenLine,
   Plus,
   Search,
   Settings,
+  Share2,
+  SunMedium,
   Trash2,
+  type LucideIcon,
 } from "lucide-react";
 
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui";
-import { cn } from "@/lib/utils/cn";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { Button } from "@/components/ui";
+import { useAccountActions } from "@/components/layout/AccountActions";
+import { isActiveRoute } from "@/components/layout/Sidebar";
+import { cn } from "@/lib/utils";
 
-const dockItems = [
-  { href: "/dashboard", label: "Home", icon: Home, primary: false },
-  { href: "/dashboard/notes", label: "Notes", icon: NotebookPen, primary: false },
-  { href: "/dashboard/notes?new=1", label: "New", icon: Plus, primary: true },
-  { href: "/dashboard/chat", label: "Chat", icon: MessageSquare, primary: false },
-] as const;
-
-const moreItems = [
-  { href: "/dashboard/knowledge-graph", label: "Knowledge graph", icon: Database },
+const TABS: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/dashboard/notes", label: "Notes", icon: PenLine },
+];
+const TABS_AFTER_NEW: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
+];
+const MORE: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/dashboard/documents", label: "Documents", icon: FileText },
+  { href: "/dashboard/knowledge-graph", label: "Graph", icon: Share2 },
   { href: "/dashboard/search", label: "Search", icon: Search },
   { href: "/dashboard/trash", label: "Trash", icon: Trash2 },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
   { href: "/dashboard/support", label: "Support", icon: HelpCircle },
-] as const;
+];
 
-function isRouteActive(pathname: string, href: string) {
-  const route = href.split("?")[0];
-  return pathname === route || (route !== "/dashboard" && pathname.startsWith(route));
+const tab =
+  "flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[10px] text-[10.5px] font-medium leading-[14px] text-mute transition-colors hover:text-foreground";
+
+function TabLink({ href, label, icon: Icon, active }: { href: string; label: string; icon: LucideIcon; active: boolean }) {
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined} className={cn(tab, active && "bg-sage-soft text-sage")}>
+      <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+      {label}
+    </Link>
+  );
 }
 
+/** Phone navigation: a floating tab bar, with the rest of the app in a bottom sheet. */
 export function MobileNavigation() {
   const pathname = usePathname();
+  const { mounted, isDark, toggleTheme, signOut, isSigningOut } = useAccountActions();
+  const moreActive = MORE.some((item) => isActiveRoute(pathname, item.href));
 
   return (
     <nav
-      aria-label="Mobile primary navigation"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
+      aria-label="Main"
+      className="glass-layer fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-1 rounded-2xl p-1.5 md:hidden"
     >
-      <div className="grid h-16 grid-cols-5 px-2">
-        {dockItems.map((item) => {
-          const Icon = item.icon;
-          const active = !item.primary && isRouteActive(pathname, item.href);
+      {TABS.map((item) => (
+        <TabLink key={item.href} {...item} active={isActiveRoute(pathname, item.href)} />
+      ))}
+      <Link
+        href="/dashboard/notes?new=1"
+        aria-label="New note"
+        className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[10px] bg-sage text-on-sage"
+      >
+        <Plus className="size-5" strokeWidth={2} aria-hidden="true" />
+      </Link>
+      {TABS_AFTER_NEW.map((item) => (
+        <TabLink key={item.href} {...item} active={isActiveRoute(pathname, item.href)} />
+      ))}
 
-          return (
-            <Link
-              key={item.label}
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex min-w-0 flex-col items-center justify-center gap-1 text-[10px] transition-colors active:translate-y-px",
-                item.primary
-                  ? "mx-auto my-2 h-12 w-12 rounded-sm bg-foreground text-background"
-                  : active
-                    ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-full truncate px-1 leading-none">{item.label}</span>
-            </Link>
-          );
-        })}
-
-        <Sheet>
-          <SheetTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                "flex min-w-0 flex-col items-center justify-center gap-1 text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:translate-y-px",
-                moreItems.some((item) => isRouteActive(pathname, item.href)) && "bg-accent text-foreground"
-              )}
-              aria-label="Open full navigation"
-            >
-              <Menu className="h-4 w-4" aria-hidden="true" />
-              <span className="leading-none">More</span>
-            </button>
-          </SheetTrigger>
-
-          <SheetContent side="bottom" className="max-h-[80dvh] border-border pb-[env(safe-area-inset-bottom)]">
-            <SheetHeader className="border-b border-border px-5 py-4">
-              <SheetTitle>Workspace</SheetTitle>
-              <SheetDescription className="sr-only">Open another section of your workspace.</SheetDescription>
-            </SheetHeader>
-
-            <div className="grid gap-1 overflow-y-auto p-3">
-              {moreItems.map((item) => {
-                const Icon = item.icon;
-                const active = isRouteActive(pathname, item.href);
-
-                return (
-                  <SheetClose asChild key={item.href}>
-                    <Link
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex h-12 items-center gap-3 border border-transparent px-3 text-sm transition-colors active:translate-y-px",
-                        active
-                          ? "border-border bg-accent text-foreground"
-                          : "text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </Link>
-                  </SheetClose>
-                );
-              })}
-            </div>
-          </SheetContent>
-        </Sheet>
-      </div>
+      <Drawer>
+        <DrawerTrigger asChild>
+          <button type="button" className={cn(tab, moreActive && "bg-sage-soft text-sage")}>
+            <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            More
+          </button>
+        </DrawerTrigger>
+        <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle className="text-base">More</DrawerTitle>
+          <DrawerDescription className="sr-only">The rest of your workspace, theme and sign-out.</DrawerDescription>
+        </DrawerHeader>
+        <ul className="mx-3 overflow-hidden rounded-xl border border-border">
+          {MORE.map(({ href, label, icon: Icon }) => (
+            <li key={href} className="border-t border-border first:border-t-0">
+              <DrawerClose asChild>
+                <Link
+                  href={href}
+                  aria-current={isActiveRoute(pathname, href) ? "page" : undefined}
+                  className="flex min-h-[52px] items-center gap-3 px-3.5 text-[15px] hover:bg-subtle aria-[current=page]:text-sage"
+                >
+                  <Icon className="size-5 text-mute" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="flex-1 font-medium">{label}</span>
+                  <ChevronRight className="size-4 text-mute" aria-hidden="true" />
+                </Link>
+              </DrawerClose>
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-2 px-3 pt-4">
+          <Button type="button" variant="outline" className="h-11 flex-1" onClick={toggleTheme}>
+            {mounted && isDark ? <SunMedium aria-hidden="true" /> : <MoonStar aria-hidden="true" />}
+            {mounted ? (isDark ? "Light theme" : "Dark theme") : "Switch theme"}
+          </Button>
+          <Button type="button" variant="outline" className="h-11 flex-1 border-danger/40 text-danger" onClick={() => void signOut()}>
+            <LogOut aria-hidden="true" />
+            {isSigningOut ? "Signing out…" : "Sign out"}
+          </Button>
+        </div>
+        </DrawerContent>
+      </Drawer>
     </nav>
   );
 }

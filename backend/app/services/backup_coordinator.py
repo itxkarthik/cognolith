@@ -543,8 +543,7 @@ class BackupCoordinator:
             raise BackupPreconditionError("Backup prerequisites are unavailable")
         if connection.status != DriveConnectionStatus.connected:
             raise BackupPreconditionError("Google Drive authorization is required")
-        if not schedule.enabled:
-            raise BackupPreconditionError("Backup schedule is disabled")
+        # A paused schedule only stops the timed backups (the scheduler skips it); manual and restore safety backups still run
         return user, connection, schedule
 
     def _restore_requirements(

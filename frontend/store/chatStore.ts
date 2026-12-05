@@ -18,6 +18,7 @@ import type {
 	ChatSessionSummary,
 	NoteResponse,
 } from "@/types";
+import { onAccountChange, sameAccount } from "@/store/authStore";
 import {
 	beginChatRequest,
 	endChatRequest,
@@ -42,7 +43,7 @@ interface ChatState {
 	fetchSessionById: (sessionId: number) => Promise<void>;
 	createSession: (payload?: ChatCreate) => Promise<ChatResponse>;
 	// editOf: the question to replace, together with everything after it
-	sendMessage: (sessionId: number, content: string, editOf?: number) => Promise<ChatMessageResponse>;
+	sendMessage: (sessionId: number, content: string, editOf?: number, noteId?: number) => Promise<ChatMessageResponse>;
 	cancelMessage: (sessionId: number) => Promise<void>;
 	retryMessage: (sessionId: number, messageId: number) => Promise<ChatMessageResponse>;
 	saveSessionAsNote: (sessionId: number, payload?: ConvertChatToNotePayload) => Promise<NoteResponse>;
@@ -146,14 +147,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	fetchSessionById: async (sessionId) => {
 		set({ isLoading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const session = await getChatSessionById(sessionId);
+			if (!unchanged()) return;
 			set((state) => ({
 				sessions: upsertSession(state.sessions, session),
 				selectedSession: session,
 				isLoading: false,
 			}));
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error: error instanceof Error ? error.message : "Failed to load chat session.",
@@ -163,8 +167,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	createSession: async (payload = {}) => {
 		set({ isCreatingSession: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const session = await createChatSession(payload);
+			if (!unchanged()) return session;
 			set((state) => ({
 				sessions: upsertSession(state.sessions, session),
 				total: state.total + 1,
@@ -174,12 +180,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			return session;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to create chat session.";
-			set({ isCreatingSession: false, error: message });
+			if (unchanged()) set({ isCreatingSession: false, error: message });
 			throw new Error(message);
 		}
 	},
 
-	sendMessage: async (sessionId, content, editOf) => {
+	sendMessage: async (sessionId, content, editOf, noteId) => {
 		if (isChatRequestPending(get().pendingMessageRequests, sessionId)) {
 			throw new Error("A message is already being processed for this session.");
 		}
@@ -253,7 +259,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				if (event.type === "completed" || event.type === "cancelled") {
 					finalMessage = event.message;
 					messages = replaceMessage(messages, event.message);
-					return { selectedSession: { ...state.selectedSession, messages }, streamingMessageId: null };
+					// The chat list's preview and order follow the finished reply, not only the open chat
+					const session = { ...state.selectedSession, messages, last_message_at: event.message.created_at };
+					return { selectedSession: session, sessions: upsertSession(state.sessions, session), streamingMessageId: null };
 				}
 				return { selectedSession: { ...state.selectedSession, messages } };
 			});
@@ -262,7 +270,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		try {
 			const options = { signal: controller.signal, onEvent: applyEvent };
 			await (editOf === undefined
-				? streamChatMessage(sessionId, normalizedContent, options)
+				? streamChatMessage(sessionId, normalizedContent, options, noteId)
 				: editChatMessage(sessionId, editOf, normalizedContent, options));
 			if (notStartedError) throw new Error(notStartedError);
 			if (!finalMessage) {
@@ -273,6 +281,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			if (!finalMessage) throw new Error("The assistant response was not persisted.");
 			return finalMessage;
 		} catch (error) {
+			// Stopped by a sign-out: the chat is gone from the store, so the next account gets no error from it
+			if (controller.signal.aborted && get().selectedSession?.id !== sessionId) throw error;
 			if (controller.signal.aborted) {
 				const stopped = [...(get().selectedSession?.messages ?? [])].reverse().find((item) => item.role === "assistant");
 				if (stopped) return stopped;
@@ -364,13 +374,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	saveSessionAsNote: async (sessionId, payload = {}) => {
 		set({ isSavingAsNote: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const note = await convertChatToNote(sessionId, payload);
-			set({ isSavingAsNote: false });
+			if (unchanged()) set({ isSavingAsNote: false });
 			return note;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to save chat as note.";
-			set({ isSavingAsNote: false, error: message });
+			if (unchanged()) set({ isSavingAsNote: false, error: message });
 			throw new Error(message);
 		}
 	},
@@ -383,3 +394,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		set({ error: null });
 	},
 }));
+
+onAccountChange(() => {
+	activeControllers.forEach((controller) => controller.abort());
+	activeControllers.clear();
+	latestSessionsRequest += 1;
+	useChatStore.setState(useChatStore.getInitialState(), true);
+});

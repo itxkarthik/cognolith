@@ -8,7 +8,8 @@ from app.models.note import NoteLinks, NoteLinkType
 from app.models.user import User, UserCreate
 from app.schemas.note import NoteCreate, NoteUpdate
 from app.services import note_service
-from app.services.note_service import create_note, update_note
+from app.services.note_service import create_note, soft_delete_note, update_note
+from app.services.trash_service import restore_note
 
 
 @pytest.fixture
@@ -67,9 +68,7 @@ def test_a_link_written_before_its_target_resolves_when_the_target_is_created(
     assert _links_to(session, target) == {source}
 
 
-def test_renaming_a_note_to_a_linked_title_connects_the_link(
-    session: Session, user: User
-) -> None:
+def test_renaming_a_note_to_a_linked_title_connects_the_link(session: Session, user: User) -> None:
     source = _note(session, user, "Trip plans", "See [[Packing list]] first.")
     target = _note(session, user, "Packing")
 
@@ -104,7 +103,9 @@ def test_a_note_with_a_related_link_from_a_linking_note_still_saves(
     source = create_note(
         session=session,
         current_user=user,
-        payload=NoteCreate(title="Trip plans", content="See [[Packing list]].", linked_note_ids=[target]),
+        payload=NoteCreate(
+            title="Trip plans", content="See [[Packing list]].", linked_note_ids=[target]
+        ),
     )
 
     update_note(
@@ -128,7 +129,7 @@ def test_an_autosave_that_keeps_the_title_does_not_rescan_incoming_links(
     calls: list[int] = []
     monkeypatch.setattr(
         note_service,
-        "_apply_incoming_wiki_links",
+        "apply_incoming_wiki_links",
         lambda **kwargs: calls.append(kwargs["target_note"].id),
     )
 
@@ -140,15 +141,16 @@ def test_an_autosave_that_keeps_the_title_does_not_rescan_incoming_links(
         payload=NoteUpdate(title="Packing list", content="socks"),
     )
     update_note(
-        session=session, current_user=user, note_id=note_id, payload=NoteUpdate(title="packing LIST")
+        session=session,
+        current_user=user,
+        note_id=note_id,
+        payload=NoteUpdate(title="packing LIST"),
     )
 
     assert calls == []
 
 
-def test_another_users_link_never_points_at_this_users_note(
-    session: Session, user: User
-) -> None:
+def test_another_users_link_never_points_at_this_users_note(session: Session, user: User) -> None:
     other = crud.create_user(
         session=session,
         user_create=UserCreate(email="late-links-other@example.com", password="secure-password"),
@@ -158,3 +160,16 @@ def test_another_users_link_never_points_at_this_users_note(
     target = _note(session, user, "Packing list")
 
     assert _links_to(session, target) == set()
+
+
+def test_a_link_written_while_its_target_was_trashed_resolves_on_restore(
+    session: Session, user: User
+) -> None:
+    target = _note(session, user, "Trip plans")
+    soft_delete_note(session=session, current_user=user, note_id=target)
+    source = _note(session, user, "Ideas", "See [[Trip plans]]")
+    assert _links_to(session, target) == set()
+
+    restore_note(session=session, current_user=user, note_id=target)
+
+    assert _links_to(session, target) == {source}

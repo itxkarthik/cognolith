@@ -7,7 +7,16 @@ from app.api.deps import CurrentUser, SessionDep
 from app.models.note import Notes
 from app.models.user import Message
 from app.schemas.error import StandardErrorResponse
-from app.schemas.graph import GraphAllResponse, GraphNodeResponse, GraphResponse, NoteLinkResponse
+from app.schemas.graph import (
+    GraphAllResponse,
+    GraphDocumentNode,
+    GraphMembership,
+    GraphNodeResponse,
+    GraphResponse,
+    GraphTagNode,
+    LinkSuggestion,
+    NoteLinkResponse,
+)
 from app.schemas.note import (
     DailyNoteRequest,
     DailyNoteSettings,
@@ -42,6 +51,7 @@ from app.services.note_service import (
     delete_note_link,
     delete_tag,
     get_full_user_graph,
+    get_graph_attachments,
     get_note_by_id,
     get_note_graph,
     get_note_version,
@@ -54,6 +64,7 @@ from app.services.note_service import (
     restore_note_version,
     save_note_version,
     soft_delete_note,
+    suggest_links,
     update_folder,
     update_note,
     update_tag,
@@ -62,7 +73,7 @@ from app.services.note_service import (
 router = APIRouter(prefix="/notes", tags=["notes"])
 
 
-def _to_note_response(note: Notes) -> NoteResponse:
+def to_note_response(note: Notes) -> NoteResponse:
     return NoteResponse(
         id=_require_id(note.id, "Note"),
         user_id=_require_id(note.user_id, "User"),
@@ -109,7 +120,7 @@ def create_note_endpoint(
     *, session: SessionDep, current_user: CurrentUser, body: NoteCreate
 ) -> Any:
     note = create_note(session=session, current_user=current_user, payload=body)
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 @router.get(
@@ -146,7 +157,7 @@ def read_notes(
     )
     has_more = (skip + limit) < total
     return NoteList(
-        data=[_to_note_response(note) for note in notes],
+        data=[to_note_response(note) for note in notes],
         count=total,
         page_size=limit,
         has_more=has_more,
@@ -209,7 +220,9 @@ def update_template_endpoint(
     )
 
 
-@router.delete(path="/templates/{template_id}", response_model=Message, responses=_TEMPLATE_RESPONSES)
+@router.delete(
+    path="/templates/{template_id}", response_model=Message, responses=_TEMPLATE_RESPONSES
+)
 def delete_template_endpoint(
     *, session: SessionDep, current_user: CurrentUser, template_id: int
 ) -> Any:
@@ -231,7 +244,7 @@ def create_note_from_template_endpoint(
     note = template_service.create_note_from_template(
         session=session, current_user=current_user, template_id=template_id, payload=body
     )
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 @router.post(path="/daily", response_model=NoteResponse, responses=_TEMPLATE_RESPONSES)
@@ -244,7 +257,7 @@ def open_daily_note_endpoint(
     )
     if created:
         response.status_code = 201
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 @router.get(path="/daily/settings", response_model=DailyNoteSettings, responses=_TEMPLATE_RESPONSES)
@@ -346,7 +359,7 @@ def import_notes_markdown(
 )
 def read_note_by_id(*, session: SessionDep, current_user: CurrentUser, note_id: int) -> Any:
     note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 @router.patch(
@@ -364,7 +377,7 @@ def update_note_endpoint(
     *, session: SessionDep, current_user: CurrentUser, note_id: int, body: NoteUpdate
 ) -> Any:
     note = update_note(session=session, current_user=current_user, note_id=note_id, payload=body)
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 _VERSION_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -433,7 +446,7 @@ def restore_note_version_endpoint(
         version=version,
         expected_revision=body.expected_revision,
     )
-    return _to_note_response(note)
+    return to_note_response(note)
 
 
 @router.delete(
@@ -499,9 +512,9 @@ def update_folder_endpoint(
 def delete_folder_endpoint(
     *, session: SessionDep, current_user: CurrentUser, folder_id: int
 ) -> Any:
-    """Delete a folder; its notes and subfolders move up to its parent."""
+    """Delete a folder and its subfolders; their notes go to the trash."""
     delete_folder(session=session, current_user=current_user, folder_id=folder_id)
-    return Message(message="Folder deleted; its contents moved to the parent folder")
+    return Message(message="Folder deleted; its notes are in the trash")
 
 
 @router.post(
@@ -622,8 +635,38 @@ def get_full_graph_endpoint(
     node_responses = [GraphNodeResponse.model_validate(node) for node in nodes]
     edge_responses = [NoteLinkResponse.model_validate(edge) for edge in edges]
 
+    documents, tags, note_documents, note_tags = get_graph_attachments(
+        session=session, current_user=current_user, notes=nodes
+    )
+
     has_more = len(nodes) == limit
-    return GraphAllResponse(nodes=node_responses, edges=edge_responses, has_more=has_more)
+    return GraphAllResponse(
+        nodes=node_responses,
+        edges=edge_responses,
+        documents=[
+            GraphDocumentNode(id=d.id or 0, title=d.title, file_type=d.file_type) for d in documents
+        ],
+        tags=[GraphTagNode(id=tag.id, name=tag.name) for tag in tags],
+        note_documents=[GraphMembership(note_id=n, target_id=d) for n, d in note_documents],
+        note_tags=[GraphMembership(note_id=n, target_id=tag) for n, tag in note_tags],
+        has_more=has_more,
+    )
+
+
+@router.get(
+    path="/{note_id}/link-suggestions",
+    response_model=list[LinkSuggestion],
+    responses={
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Note not found"},
+    },
+)
+def link_suggestions_endpoint(
+    *, session: SessionDep, current_user: CurrentUser, note_id: int
+) -> Any:
+    """Notes that mention this note's title without linking to it."""
+    notes = suggest_links(session=session, current_user=current_user, note_id=note_id)
+    return [LinkSuggestion(id=note.id or 0, title=note.title) for note in notes]
 
 
 @router.post(

@@ -1,16 +1,17 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { CommandCenter } from "@/components/layout/CommandCenter";
-import { Header } from "@/components/layout/Header";
 import { MobileNavigation } from "@/components/layout/MobileNavigation";
-import { Sidebar } from "@/components/layout/Sidebar";
+import { AppSidebar } from "@/components/layout/Sidebar";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
+import { usePreference } from "@/lib/devicePreferences";
 import { useAuthStore } from "@/store/authStore";
-import { cn } from "@/lib/utils/cn";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -40,12 +41,20 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const router = useRouter();
   const { isAuthenticated, hasHydrated } = useAuthStore();
   const isSidebarExpanded = useSyncExternalStore(subscribeToSidebar, getSidebarSnapshot, () => true);
+  const [editorSize] = usePreference("editorSize");
+  const [density] = usePreference("density");
 
-  const toggleSidebar = useCallback(() => {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(!isSidebarExpanded));
+  // globals.css turns these into the editor's text size and list row height
+  useEffect(() => {
+    document.documentElement.dataset.editorSize = editorSize;
+    document.documentElement.dataset.density = density;
+  }, [editorSize, density]);
+
+  const setSidebarExpanded = useCallback((expanded: boolean) => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(expanded));
     window.localStorage.removeItem(LEGACY_SIDEBAR_STORAGE_KEY);
     window.dispatchEvent(new Event(SIDEBAR_EVENT));
-  }, [isSidebarExpanded]);
+  }, []);
 
   useEffect(() => {
     if (hasHydrated && !isAuthenticated) {
@@ -55,10 +64,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   if (!hasHydrated) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-background text-foreground">
-        <div className="border border-border bg-muted px-4 py-3 text-center">
-          <p className="text-sm text-muted-foreground">Verifying authentication...</p>
-        </div>
+      <div className="flex min-h-[100dvh] items-center justify-center bg-background text-mute" role="status">
+        <p className="font-mono text-xs">Opening your workspace…</p>
       </div>
     );
   }
@@ -69,20 +76,21 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-[100dvh] w-full bg-background text-foreground">
-        <Sidebar expanded={isSidebarExpanded} onToggle={toggleSidebar} />
-        <Header sidebarExpanded={isSidebarExpanded} />
+      <TooltipProvider delayDuration={300}>
+      <SidebarProvider
+        open={isSidebarExpanded}
+        onOpenChange={setSidebarExpanded}
+        style={{ "--sidebar-width": "14.5rem", "--sidebar-width-icon": "3.5rem" } as CSSProperties}
+      >
+        <AppSidebar />
         <MobileNavigation />
-        <CommandCenter onToggleSidebar={toggleSidebar} />
-        <main
-          className={cn(
-            "px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-[4.5rem] transition-[margin] duration-200 lg:px-6 lg:pb-8 lg:pt-20",
-            isSidebarExpanded ? "lg:ml-64" : "lg:ml-16"
-          )}
-        >
+        <CommandCenter onToggleSidebar={() => setSidebarExpanded(!isSidebarExpanded)} />
+        {/* The page's panel: flat, a 1px border, inset from the window (no shadow) */}
+        <SidebarInset className="min-w-0 bg-panel pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:border md:border-border md:pb-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-none">
           {children}
-        </main>
-      </div>
+        </SidebarInset>
+      </SidebarProvider>
+      </TooltipProvider>
     </ErrorBoundary>
   );
 }

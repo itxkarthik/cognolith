@@ -48,7 +48,6 @@ NOTE_CONFLICT_MESSAGE = (
 _VERSIONED_FIELDS = {"title", "content"}
 # Namespace of the per-user folder-tree lock (pg_advisory_xact_lock's first key)
 _FOLDER_TREE_LOCK = 0x464F4C44  # "FOLD"
-_FOLDER_NAME_MAX_LENGTH = 255
 
 
 def create_note(*, session: Session, current_user: User, payload: NoteCreate) -> Notes:
@@ -111,7 +110,7 @@ def create_note(*, session: Session, current_user: User, payload: NoteCreate) ->
         _apply_wiki_links(
             session=session, current_user=current_user, source_note=note, content=clean_content
         )
-        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
+        apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -318,7 +317,7 @@ def update_note(
             session=session, current_user=current_user, source_note=note, content=note.content
         )
     if note.title.casefold() != old_title.casefold():
-        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
+        apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
 
     # Snapshot, pruning, relationships and update commit together, so a failed update
     # leaves nothing half-applied
@@ -459,38 +458,29 @@ def update_folder(
 
 def delete_folder(*, session: Session, current_user: User, folder_id: int) -> None:
     """
-    Delete a folder and move its notes and subfolders up to its parent (the root for a
-    top-level folder), in one transaction. Nothing inside is hidden or lost; a subfolder
-    whose name is taken in the parent gets a numbered suffix.
+    Delete a folder and every folder below it, in one transaction. Their notes go to
+    the trash, where they can be restored (to the root) until the trash is emptied.
     """
     user_id = _require_persisted_id(current_user.id, "User")
-    # Before collecting the contents: nothing can be added to the folder meanwhile
+    # Before collecting the subtree: nothing can be added to it meanwhile
     _lock_folder_tree(session=session, user_id=user_id)
     folder = _get_folder(session=session, user_id=user_id, folder_id=folder_id)
-    parent_id = folder.parent_folder_id
+    subtree = _folder_subtree_ids(session=session, user_id=user_id, root_id=folder_id)
+    in_subtree = (col(Notes.user_id) == user_id, col(Notes.folder_id).in_(subtree))
 
     session.exec(
         update(Notes)
-        .where(col(Notes.user_id) == user_id, col(Notes.folder_id) == folder_id)
-        .values(folder_id=parent_id, revision=col(Notes.revision) + 1)
+        .where(*in_subtree, col(Notes.is_deleted).is_not(True))
+        .values(is_deleted=True, deleted_at=datetime.now(UTC))
     )
-    children = session.exec(
-        select(NoteFolders)
-        .where(NoteFolders.user_id == user_id, NoteFolders.parent_folder_id == folder_id)
-        .order_by(col(NoteFolders.name).asc(), col(NoteFolders.id).asc())
-    ).all()
-    taken = _folder_names(session=session, user_id=user_id, parent_id=parent_id)
-    for child in children:
-        child.name = _unique_folder_name(child.name, taken)
-        taken.add(child.name)
-        child.parent_folder_id = parent_id
-        session.add(child)
-    # Write the moves first: `subfolders` cascades delete-orphan, so the folder must
-    # have no children left when it is deleted
+    # Trashed notes, new and old, leave the folders, so a restore lands at the root
+    session.exec(
+        update(Notes).where(*in_subtree).values(folder_id=None, revision=col(Notes.revision) + 1)
+    )
     session.flush()
     session.expire(folder, ["subfolders", "notes"])
-    # The emptied row is removed rather than flagged: a flagged row would still hold
-    # its name in the unique (user, name, parent) constraint
+    # `subfolders` cascades the delete down the tree; the rows are removed rather than
+    # flagged, since a flagged row would still hold its name in the unique constraint
     session.delete(folder)
     session.commit()
 
@@ -513,17 +503,6 @@ def _in_folder_parent(parent_id: int | None) -> ColumnElement[bool]:
     return column.is_(None) if parent_id is None else column == parent_id
 
 
-def _folder_names(*, session: Session, user_id: int, parent_id: int | None) -> set[str]:
-    # Soft-deleted rows count: the unique constraint covers them too
-    return set(
-        session.exec(
-            select(NoteFolders.name).where(
-                NoteFolders.user_id == user_id, _in_folder_parent(parent_id)
-            )
-        ).all()
-    )
-
-
 def _ensure_folder_name_free(
     *,
     session: Session,
@@ -539,19 +518,6 @@ def _ensure_folder_name_free(
         statement = statement.where(NoteFolders.id != exclude_id)
     if session.exec(statement).first() is not None:
         raise HTTPException(status_code=409, detail="A folder with this name already exists here")
-
-
-def _unique_folder_name(name: str, taken: set[str]) -> str:
-    """`name`, or "name (2)", "name (3)", ... shortened so it still fits the column."""
-    if name not in taken:
-        return name
-    suffix = 2
-    while True:
-        marker = f" ({suffix})"
-        candidate = name[: _FOLDER_NAME_MAX_LENGTH - len(marker)].rstrip() + marker
-        if candidate not in taken:
-            return candidate
-        suffix += 1
 
 
 def _lock_folder_tree(*, session: Session, user_id: int) -> None:
@@ -578,24 +544,6 @@ def _folder_subtree_ids(*, session: Session, user_id: int, root_id: int) -> set[
         frontier = {child for child in children if child is not None} - subtree
         subtree |= frontier
     return subtree
-
-
-def move_note_to_folder(
-    *, session: Session, current_user: User, note_id: int, folder_id: int | None
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    _lock_folder_tree(session=session, user_id=user_id)
-    _validate_folder_access(session=session, user_id=user_id, folder_id=folder_id)
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.revision = session.exec(
-        select(Notes.revision).where(col(Notes.id) == note.id).with_for_update()
-    ).one()
-    note.folder_id = folder_id
-    note.revision += 1
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
 
 
 def create_tag(*, session: Session, current_user: User, payload: TagCreate) -> NoteTags:
@@ -681,9 +629,7 @@ def delete_tag(*, session: Session, current_user: User, tag_id: int) -> None:
     session.commit()
 
 
-def merge_tag(
-    *, session: Session, current_user: User, tag_id: int, into_tag_id: int
-) -> NoteTags:
+def merge_tag(*, session: Session, current_user: User, tag_id: int, into_tag_id: int) -> NoteTags:
     """Give the tag's notes `into_tag_id` instead, then delete the tag."""
     if tag_id == into_tag_id:
         raise HTTPException(status_code=400, detail="A tag can't be merged into itself")
@@ -710,18 +656,6 @@ def merge_tag(
     return target
 
 
-def assign_tags_to_note(
-    *, session: Session, current_user: User, note_id: int, tag_ids: list[int]
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    _apply_note_tags(session=session, user_id=user_id, note=note, tag_ids=tag_ids)
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
-
-
 def _apply_note_tags(*, session: Session, user_id: int, note: Notes, tag_ids: list[int]) -> None:
     """Set a note's tags without committing."""
     tags = (
@@ -734,34 +668,6 @@ def _apply_note_tags(*, session: Session, user_id: int, note: Notes, tag_ids: li
     if len(tags) != len(set(tag_ids)):
         raise HTTPException(status_code=400, detail="One or more tags are invalid")
     note.tags = list(tags)
-
-
-def remove_tag_from_note(
-    *, session: Session, current_user: User, note_id: int, tag_id: int
-) -> Notes:
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.tags = [tag for tag in note.tags if tag.id != tag_id]
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
-
-
-def sync_note_links(
-    *,
-    session: Session,
-    current_user: User,
-    source_note_id: int,
-    target_note_ids: list[int],
-) -> None:
-    source_note = get_note_by_id(session=session, current_user=current_user, note_id=source_note_id)
-    _apply_note_links(
-        session=session,
-        current_user=current_user,
-        source_note=source_note,
-        target_note_ids=target_note_ids,
-    )
-    session.commit()
 
 
 def _apply_note_links(
@@ -846,7 +752,7 @@ def _apply_wiki_links(
     return added, removed
 
 
-def _apply_incoming_wiki_links(*, session: Session, user_id: int, target_note: Notes) -> None:
+def apply_incoming_wiki_links(*, session: Session, user_id: int, target_note: Notes) -> None:
     """Point other notes' [[Title]] links at a note created or renamed after they were written.
 
     _apply_wiki_links only runs when the linking note is saved, so without this a link
@@ -907,19 +813,6 @@ def rebuild_wiki_links(*, session: Session, current_user: User) -> tuple[int, in
         added += note_added
         removed += note_removed
     return added, removed
-
-
-def link_note_to_document(
-    *, session: Session, current_user: User, note_id: int, document_id: int | None
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    _validate_document_access(session=session, user_id=user_id, document_id=document_id)
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.linked_document_id = document_id
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
 
 
 def get_note_graph(
@@ -988,6 +881,75 @@ def get_full_user_graph(
     ).all()
 
     return list(nodes), list(edges)
+
+
+def get_graph_attachments(
+    *, session: Session, current_user: User, notes: list[Notes], limit: int = 500
+) -> tuple[list[Document], list[NoteTags], list[tuple[int, int]], list[tuple[int, int]]]:
+    """The user's documents and the tags on `notes`, with (note, document) and (note, tag) pairs."""
+    documents = list(
+        session.exec(
+            select(Document)
+            .where(Document.user_id == current_user.id, col(Document.is_deleted).is_not(True))
+            .order_by(col(Document.updated_at).desc())
+            .limit(limit)
+        ).all()
+    )
+    document_ids = {document.id for document in documents}
+    note_documents = [
+        (note.id, note.linked_document_id)
+        for note in notes
+        if note.id is not None
+        and note.linked_document_id is not None
+        and note.linked_document_id in document_ids
+    ]
+    note_ids = [note.id for note in notes if note.id is not None]
+    rows: list[tuple[int, NoteTags]] = (
+        list(
+            session.exec(
+                select(NoteTagRelations.note_id, NoteTags)
+                .join(NoteTags, col(NoteTags.id) == col(NoteTagRelations.tag_id))
+                .where(
+                    col(NoteTagRelations.note_id).in_(note_ids), NoteTags.user_id == current_user.id
+                )
+            ).all()
+        )
+        if note_ids
+        else []
+    )
+    tags = list({tag.id: tag for _, tag in rows}.values())
+    note_tags = [(note_id, tag.id) for note_id, tag in rows]
+    return documents, tags, note_documents, note_tags
+
+
+def suggest_links(
+    *, session: Session, current_user: User, note_id: int, limit: int = 3
+) -> list[Notes]:
+    """Notes whose text mentions this note's title but that aren't linked to it either way."""
+    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
+    title = note.title.strip()
+    # A very short title would match half the workspace
+    if len(title) < 3:
+        return []
+    linked = (
+        select(NoteLinks.source_note_id)
+        .where(NoteLinks.target_note_id == note_id)
+        .union(select(NoteLinks.target_note_id).where(NoteLinks.source_note_id == note_id))
+    )
+    return list(
+        session.exec(
+            select(Notes)
+            .where(
+                Notes.user_id == current_user.id,
+                col(Notes.is_deleted).is_not(True),
+                col(Notes.id) != note_id,
+                col(Notes.id).not_in(linked),
+                contains_ignoring_case(Notes.content, title),
+            )
+            .order_by(col(Notes.updated_at).desc())
+            .limit(limit)
+        ).all()
+    )
 
 
 def create_note_link(

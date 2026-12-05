@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncGenerator
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any
@@ -402,14 +401,3 @@ def _invoke_rag(
     )
 
 
-async def stream_message_response(*, assistant_message: ChatMessages) -> AsyncGenerator[str, None]:
-    """
-    Stream chat response with Server-Sent Events (SSE) format.
-
-    Yields:
-        str: Text chunks in SSE format (e.g., "data: hello world\n\n")
-        Final yield: "data: [DONE]\n\n" to signal completion
-    """
-    escaped_response = assistant_message.content.replace("\n", "\\n")
-    yield f"data: {escaped_response}\n\n"
-    yield "data: [DONE]\n\n"

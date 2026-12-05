@@ -10,7 +10,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { createChatSession } from "@/lib/api/chat";
 import { globalSearch, searchErrorMessage } from "@/lib/api/search";
 import { captureToInbox } from "@/lib/notes/quickCapture";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useNoteStore } from "@/store/noteStore";
 import type { SearchResultItem } from "@/types";
 
@@ -41,6 +41,13 @@ const RESULT_ICONS = { note: FileText, document: FileText, chat: MessageSquare }
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
+
+const OPEN_PALETTE_EVENT = "cognolith-open-palette";
+
+/** Opens the search and command palette, as Ctrl/Cmd+K does (the sidebar's search button). */
+export function openCommandPalette() {
+  window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
 }
 
 export function CommandCenter({ onToggleSidebar }: { onToggleSidebar: () => void }) {
@@ -83,8 +90,13 @@ export function CommandCenter({ onToggleSidebar }: { onToggleSidebar: () => void
       event.preventDefault();
       action();
     };
+    const onOpenPalette = () => setOpen("palette");
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+    };
   }, [newChat, onToggleSidebar, open, router]);
 
   const go = (href: string) => () => router.push(href);

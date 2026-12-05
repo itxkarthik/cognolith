@@ -42,39 +42,6 @@ class ValidationError(AppError):
         )
 
 
-class AuthenticationError(AppError):
-    """Raised when authentication fails."""
-
-    def __init__(self, message: str = "Authentication failed"):
-        super().__init__(
-            message=message,
-            error_code=ErrorCode.AUTHENTICATION_ERROR,
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
-
-
-class AuthorizationError(AppError):
-    """Raised when user lacks required permissions."""
-
-    def __init__(self, message: str = "Insufficient permissions"):
-        super().__init__(
-            message=message,
-            error_code=ErrorCode.AUTHORIZATION_ERROR,
-            status_code=status.HTTP_403_FORBIDDEN,
-        )
-
-
-class ResourceNotFoundError(AppError):
-    """Raised when requested resource is not found."""
-
-    def __init__(self, message: str = "Resource not found"):
-        super().__init__(
-            message=message,
-            error_code=ErrorCode.NOT_FOUND,
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-
-
 class ConflictError(AppError):
     """Raised when request conflicts with existing data."""
 
@@ -83,17 +50,6 @@ class ConflictError(AppError):
             message=message,
             error_code=ErrorCode.CONFLICT,
             status_code=status.HTTP_409_CONFLICT,
-        )
-
-
-class RateLimitedError(AppError):
-    """Raised when rate limit is exceeded."""
-
-    def __init__(self, message: str = "Rate limit exceeded"):
-        super().__init__(
-            message=message,
-            error_code=ErrorCode.RATE_LIMITED,
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
 

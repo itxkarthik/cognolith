@@ -20,7 +20,6 @@ from app.models.user import User
 from app.schemas.backup import (
     BackupOperationStatusResponse,
     GoogleDriveAuthorizationUrlResponse,
-    GoogleDriveConnectionStatusResponse,
     RestoreConfirmationRequest,
     RestorePreviewResponse,
     WorkspaceBackupResponse,
@@ -640,7 +639,6 @@ def test_connection_status_schema_does_not_expose_encrypted_credentials() -> Non
     schemas = [
         BackupOperationStatusResponse,
         GoogleDriveAuthorizationUrlResponse,
-        GoogleDriveConnectionStatusResponse,
         RestoreConfirmationRequest,
         RestorePreviewResponse,
         WorkspaceBackupResponse,

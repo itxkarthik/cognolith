@@ -809,3 +809,38 @@ def test_preview_maps_disconnected_connection_to_safe_reauthorization_error(sess
 
     assert response.status_code == 403
     assert response.json()["error"] == "GOOGLE_DRIVE_REAUTHORIZATION_REQUIRED"
+
+
+def test_schedule_pauses_and_resumes_a_full_interval_later(session, monkeypatch) -> None:
+    client, user = _authenticated_client(session)
+    _connection(session, user)
+    _configure_drive(monkeypatch)
+    due = datetime.now(UTC) - timedelta(hours=1)
+    assert user.id is not None
+    session.add(BackupSchedule(user_id=user.id, enabled=True, interval_hours=24, next_due_at=due))
+    session.commit()
+
+    try:
+        paused = client.put("/api/v1/users/me/google-drive/schedule", json={"enabled": False})
+        resumed = client.put("/api/v1/users/me/google-drive/schedule", json={"enabled": True})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert paused.json() == {"enabled": False}
+    assert resumed.json() == {"enabled": True}
+    session.expire_all()
+    schedule = session.exec(select(BackupSchedule).where(BackupSchedule.user_id == user.id)).one()
+    # An overdue backup does not fire the moment the schedule is resumed
+    assert schedule.next_due_at is not None and schedule.next_due_at > datetime.now(UTC) + timedelta(hours=23)
+
+
+def test_schedule_needs_a_drive_connection(session, monkeypatch) -> None:
+    client, _ = _authenticated_client(session)
+    _configure_drive(monkeypatch)
+
+    try:
+        response = client.put("/api/v1/users/me/google-drive/schedule", json={"enabled": False})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 403

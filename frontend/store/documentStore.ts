@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/documents";
 import { restoreFromTrash } from "@/lib/api/trash";
 import { showTrashedToast } from "@/lib/utils/undoToast";
+import { onAccountChange, sameAccount } from "@/store/authStore";
 import type { DocumentResponse } from "@/types";
 
 interface DocumentState {
@@ -51,15 +52,18 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 		};
 
 		set({ isLoading: true, error: null, lastQuery: resolvedQuery });
+		const unchanged = sameAccount();
 
 		try {
 			const response = await listDocuments(resolvedQuery);
+			if (!unchanged()) return;
 			set({
 				documents: response.data ?? [],
 				total: response.count ?? 0,
 				isLoading: false,
 			});
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error:
@@ -72,10 +76,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
 	fetchDocumentById: async (id) => {
 		set({ isLoading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const document = await getDocumentById(id);
+			if (!unchanged()) return;
 			set({ selectedDocument: document, isLoading: false });
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error:
@@ -103,8 +110,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
 	uploadDocumentFile: async (payload) => {
 		set({ isUploading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const document = await uploadDocument(payload);
+			if (!unchanged()) return document;
 			set((state) => ({
 				documents: [document, ...state.documents],
 				total: state.total + 1,
@@ -115,7 +124,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : "Failed to upload document.";
-			set({ isUploading: false, error: message });
+			if (unchanged()) set({ isUploading: false, error: message });
 			// The original error, so callers can read its details (a duplicate's id)
 			throw error instanceof Error ? error : new Error(message);
 		}
@@ -155,3 +164,5 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 		set({ error: null });
 	},
 }));
+
+onAccountChange(() => useDocumentStore.setState(useDocumentStore.getInitialState(), true));

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
-import { Button, Card, CardContent, Input, Label } from "@/components/ui";
+import { Button, Input, Label } from "@/components/ui";
 import { completeTwoFactorLogin, getCurrentUser, login, twoFactorChallengeFrom } from "@/lib/api/auth";
 import { APIRequestError } from "@/lib/api/client";
 import { LoadingSpinner } from "@/components/shared/LoadingSpinner";
@@ -55,17 +55,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border bg-background">
-        <CardContent className="p-8">
-          <p className="text-xs text-muted-foreground">Welcome back</p>
-          <h1 className="mt-2 text-3xl font-bold text-foreground">Sign in</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Access your personal knowledge workspace.</p>
+    <div className="flex w-full max-w-[360px] flex-col">
+          {challenge ? <p className="font-mono text-[11.5px] text-mute">Step 2 of 2</p> : null}
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.025em]">{challenge ? "Two-step check" : "Sign in"}</h1>
+          <p className="mt-1.5 text-mute">
+            {challenge ? "Enter the 6-digit code from your authenticator app." : "Your notes stay on your own server."}
+          </p>
 
-          <form onSubmit={onSubmit} className="mt-6 space-y-4">
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5">
             {challenge ? (
               <div className="space-y-2">
-                <Label htmlFor="login-code">Authentication code</Label>
+                <Label htmlFor="login-code">Code</Label>
                 <Input
                   id="login-code"
                   value={code}
@@ -76,17 +76,18 @@ export default function LoginPage() {
                   required
                   maxLength={20}
                   placeholder="123456"
+                  className="font-mono tracking-[0.2em]"
                 />
-                <p className="text-xs text-muted-foreground">
-                  Enter the 6-digit code from your authenticator app, or one of your recovery codes.{" "}
-                  <button type="button" onClick={() => { setChallenge(null); setCode(""); setError(null); }} className="underline underline-offset-4">
+                <p className="text-mute">
+                  Lost your phone? Enter a recovery code instead.{" "}
+                  <button type="button" onClick={() => { setChallenge(null); setCode(""); setError(null); }} className="text-sage hover:underline">
                     Start over
                   </button>
                 </p>
               </div>
             ) : null}
             <div className={challenge ? "hidden" : "space-y-2"}>
-              <Label htmlFor="login-email">Email address</Label>
+              <Label htmlFor="login-email">Email</Label>
               <Input
                 id="login-email"
                 value={email}
@@ -94,13 +95,13 @@ export default function LoginPage() {
                 type="email"
                 autoComplete="email"
                 required
-                placeholder="name@example.com"
+                placeholder="you@example.com"
               />
             </div>
             <div className={challenge ? "hidden" : "space-y-2"}>
               <div className="flex items-center justify-between">
                 <Label htmlFor="login-password">Password</Label>
-                <Link href="/auth/forgot-password" className="text-xs text-muted-foreground underline underline-offset-4">
+                <Link href="/auth/forgot-password" className="text-xs text-sage hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -111,29 +112,26 @@ export default function LoginPage() {
                 type="password"
                 autoComplete="current-password"
                 required
-                placeholder="Enter your password"
               />
             </div>
 
             {error ? (
-              <div className="rounded-sm border border-[#ff3b30] bg-[#ff3b30]/10 px-4 py-3 text-sm text-[#a50011]">
+              <div role="alert" className="text-danger">
                 {error}
               </div>
             ) : null}
 
             <Button type="submit" disabled={isSubmitting} className="w-full">
-              {isSubmitting ? <LoadingSpinner /> : challenge ? "Verify" : "Sign in"}
+              {isSubmitting ? <LoadingSpinner /> : challenge ? "Verify and sign in" : "Continue"}
             </Button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-muted-foreground">
+          <p className="mt-6 text-mute">
             No account yet?{" "}
-            <Link href="/auth/register" className="font-medium underline underline-offset-4">
+            <Link href="/auth/register" className="text-sage hover:underline">
               Create one
             </Link>
           </p>
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -1,12 +1,6 @@
 import { apiConfig, tokenKeys } from "../../config/api";
-import type { ChatMessageResponse } from "../../types";
-
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const prefix = `${encodeURIComponent(name)}=`;
-  const value = document.cookie.split("; ").find((item) => item.startsWith(prefix));
-  return value ? decodeURIComponent(value.slice(prefix.length)) : null;
-}
+import type { ApiError, ChatMessageResponse } from "../../types";
+import { normalizeErrorMessage, readCookie } from "./client";
 
 export type ChatStreamEvent =
   | { type: "generation_started"; session_id: number; user_message: ChatMessageResponse; assistant_message: ChatMessageResponse }
@@ -41,7 +35,10 @@ function parseFrame(frame: string): ChatStreamEvent | null {
 }
 
 export async function parseSSEStream(response: Response, options: StreamOptions = {}): Promise<void> {
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => undefined)) as ApiError | undefined;
+    throw new Error(normalizeErrorMessage(body, `The request failed (HTTP ${response.status}).`));
+  }
   if (!response.body) throw new Error("Response body is empty");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -88,8 +85,9 @@ async function postStream(url: string, body: unknown, options: StreamOptions): P
   await parseSSEStream(response, options);
 }
 
-export function streamChatMessage(sessionId: number, content: string, options: StreamOptions): Promise<void> {
-  return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/stream`, { content, role: "user" }, options);
+// `noteId`: the note the question is about, always given to the model as a source
+export function streamChatMessage(sessionId: number, content: string, options: StreamOptions, noteId?: number): Promise<void> {
+  return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/stream`, { content, role: "user", note_id: noteId }, options);
 }
 
 // Replaces the question and every message after it

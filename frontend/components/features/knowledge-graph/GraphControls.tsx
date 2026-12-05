@@ -1,88 +1,83 @@
 "use client";
 
-import React from "react";
-import { Filter, Search, RotateCcw } from "lucide-react";
-
+import { KindDot } from "@/components/features/knowledge-graph/GraphView";
 import { useGraph } from "@/context/GraphContext";
-import { Button, Input } from "@/components/ui";
+import type { Depth, NodeKind } from "@/lib/graphCanvas";
 import { cn } from "@/lib/utils";
 
-export const GraphControls: React.FC = () => {
-  const { filters, toggleLinkTypeFilter, setFilters, resetFilters, graphData, filteredEdges, visibleNodes } = useGraph();
-  const linkTypes = ["related", "referenced", "parent", "child"] as const;
+const KINDS: { id: NodeKind; label: string }[] = [
+  { id: "note", label: "Notes" },
+  { id: "document", label: "Documents" },
+  { id: "tag", label: "Tags" },
+];
+const DEPTHS: Depth[] = [1, 2, 3, "all"];
+
+const legend = "px-1.5 pb-1.5 font-mono text-[11px] font-medium tracking-[0.02em] text-mute";
+const row = "flex h-[30px] cursor-pointer items-center gap-2.5 rounded-md px-1.5 hover:bg-subtle";
+
+/** Left pane of the graph: which kinds of node to show, and how far out from the selected one. */
+export function GraphControls({ className }: { className?: string }) {
+  const { filters, toggleKind, setFilters, graphData, selectedKey } = useGraph();
+  const counts: Record<NodeKind, number> = {
+    note: graphData?.nodes.length ?? 0,
+    document: graphData?.documents?.length ?? 0,
+    tag: graphData?.tags?.length ?? 0,
+  };
+  const depthIndex = DEPTHS.indexOf(filters.depth);
 
   return (
-    <section className="border border-border bg-background">
-      <div className="px-4 py-3">
-        <p className="text-xs text-muted-foreground">Graph controls</p>
-        <h2 className="text-sm font-semibold text-foreground">Search and narrow the graph</h2>
+    <section aria-label="Graph filters" className={cn("min-h-0 flex-col gap-[18px] overflow-y-auto border-r border-border pb-4", className)}>
+      <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
+        <h2 className="text-[13.5px] font-semibold">Filters</h2>
       </div>
 
-      <div className="space-y-4 border-t border-border px-4 py-4">
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Search className="h-3.5 w-3.5" />
-            Search notes
+      <fieldset className="flex flex-col gap-0.5 px-2.5">
+        <legend className={legend}>SHOW</legend>
+        {KINDS.map((kind) => (
+          <label key={kind.id} className={row}>
+            <input type="checkbox" className="accent-[var(--sage)]" checked={filters.kinds.has(kind.id)} onChange={() => toggleKind(kind.id)} />
+            <KindDot kind={kind.id} />
+            <span className="flex-1">{kind.label}</span>
+            <span className="font-mono text-[11px] text-mute">{counts[kind.id]}</span>
           </label>
-          <Input
-            type="text"
-            placeholder="Search by title or content"
-            value={filters.searchQuery}
-            onChange={(e) => setFilters({ searchQuery: e.target.value })}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <Filter className="h-3.5 w-3.5" />
-            Link types
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {linkTypes.map((type) => {
-              const active = filters.linkTypes.has(type);
-
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleLinkTypeFilter(type)}
-                  className={cn(
-                    "border px-3 py-1 text-xs transition-all duration-200 active:translate-y-px",
-                    active
-                      ? "border-border bg-accent text-foreground"
-                      : "border-border bg-muted text-muted-foreground hover:bg-accent"
-                  )}
-                >
-                  {type}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            checked={filters.showArchived}
-            onChange={(e) => setFilters({ showArchived: e.target.checked })}
-            className="h-4 w-4 rounded-sm border-border text-foreground focus:ring-ring/10"
-          />
-          <span className="text-xs text-muted-foreground">Include archived notes</span>
+        ))}
+        <label className={row}>
+          <input type="checkbox" className="accent-[var(--sage)]" checked={filters.unlinkedOnly} onChange={(event) => setFilters({ unlinkedOnly: event.target.checked })} />
+          <span className="flex-1">Unlinked only</span>
         </label>
+        <label className={row}>
+          <input type="checkbox" className="accent-[var(--sage)]" checked={filters.showArchived} onChange={(event) => setFilters({ showArchived: event.target.checked })} />
+          <span className="flex-1">Archived notes</span>
+        </label>
+      </fieldset>
 
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-          <span>
-            {visibleNodes.length}/{graphData?.nodes.length ?? 0} nodes visible
-          </span>
-          <span>{filteredEdges.length} links</span>
+      <div className="flex flex-col gap-1.5 px-4">
+        <label htmlFor="graph-depth" className={cn(legend, "px-0")}>
+          DEPTH FROM SELECTED
+        </label>
+        <input
+          id="graph-depth"
+          type="range"
+          min={0}
+          max={DEPTHS.length - 1}
+          step={1}
+          value={depthIndex}
+          aria-valuetext={filters.depth === "all" ? "All" : `${filters.depth} ${filters.depth === 1 ? "hop" : "hops"}`}
+          onChange={(event) => setFilters({ depth: DEPTHS[Number(event.target.value)] })}
+          className="accent-[var(--sage)]"
+        />
+        <div aria-hidden="true" className="flex justify-between font-mono text-[11px] text-mute">
+          {DEPTHS.map((depth) => (
+            <span key={depth} className={cn(depth === filters.depth && "text-foreground")}>
+              {depth}
+            </span>
+          ))}
         </div>
-
-        <Button variant="outline" className="w-full justify-center" onClick={resetFilters}>
-          <RotateCcw className="h-4 w-4" />
-          Reset filters
-        </Button>
+        {filters.depth !== "all" && !selectedKey ? <p className="text-[12px] text-mute">Select a node to focus on it.</p> : null}
       </div>
+
+      <div className="flex-1" />
+      <p className="px-4 font-mono text-[11.5px] leading-[17px] text-mute">Links come from [[wikilinks]] in your notes and the links you add here.</p>
     </section>
   );
-};
+}

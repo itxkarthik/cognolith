@@ -1,6 +1,7 @@
 "use client";
 
 import type { SearchEntityType } from "@/lib/api/search";
+import { cn } from "@/lib/utils";
 
 interface SearchFiltersProps {
   selectedTypes: SearchEntityType[];
@@ -8,34 +9,31 @@ interface SearchFiltersProps {
 }
 
 const SEARCH_TYPES: Array<{ id: SearchEntityType; label: string }> = [
-  { id: "document", label: "Documents" },
   { id: "note", label: "Notes" },
+  { id: "document", label: "Documents" },
   { id: "chat", label: "Chats" },
 ];
 
 export function SearchFilters({ selectedTypes, onToggleType }: SearchFiltersProps) {
   return (
-    <section className="border border-border bg-background p-4">
-      <p className="text-xs text-muted-foreground">Filters</p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {SEARCH_TYPES.map((type) => {
-          const isSelected = selectedTypes.includes(type.id);
-          return (
-            <button
-              key={type.id}
-              type="button"
-              onClick={() => onToggleType(type.id)}
-              className={`rounded-sm border px-3 py-1.5 text-xs transition ${
-                isSelected
-                  ? "border-border bg-accent text-foreground"
-                  : "border-border bg-muted text-muted-foreground hover:bg-accent"
-              }`}
-            >
-              {type.label}
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    <div role="group" aria-label="Search in" className="flex flex-wrap gap-1">
+      {SEARCH_TYPES.map((type) => {
+        const isSelected = selectedTypes.includes(type.id);
+        return (
+          <button
+            key={type.id}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onToggleType(type.id)}
+            className={cn(
+              "inline-flex h-7 items-center rounded-md px-2.5 text-[12.5px] font-medium text-mute hover:bg-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage/40",
+              isSelected && "bg-subtle text-foreground"
+            )}
+          >
+            {type.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

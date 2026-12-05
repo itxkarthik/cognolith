@@ -3,7 +3,6 @@
 import {
   AlertTriangle,
   CalendarClock,
-  CheckCircle2,
   Cloud,
   CloudOff,
   CloudUpload,
@@ -17,12 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  Badge,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -31,6 +25,7 @@ import {
   DialogTitle,
   Skeleton,
 } from "@/components/ui/index";
+import { Switch } from "@/components/ui/switch";
 import {
   connectGoogleDrive,
   createWorkspaceBackup,
@@ -40,6 +35,7 @@ import {
   getGoogleDriveBackupStatus,
   listWorkspaceBackups,
   restoreWorkspaceBackup,
+  setBackupSchedule,
   type BackupStatus,
   type GoogleDriveBackupStatus,
   type WorkspaceBackup,
@@ -52,6 +48,7 @@ import {
 import { APIRequestError } from "@/lib/api/client";
 
 import { RestoreBackupDialog } from "./RestoreBackupDialog";
+import { SettingsGroup, SettingsRow, StatusPill } from "./SettingsRows";
 
 const ACTIVE_BACKUP_STATUSES = new Set<BackupStatus>(["pending", "exporting", "uploading"]);
 const EMPTY_BACKUP_STATUS: GoogleDriveBackupStatus = {
@@ -154,6 +151,7 @@ interface GoogleDriveBackupSettingsViewProps {
   onDisconnect: () => void;
   onRefresh: () => void;
   onRestore: (backup: WorkspaceBackup) => void;
+  onScheduleChange: (enabled: boolean) => void;
 }
 
 export function GoogleDriveBackupSettingsView({
@@ -169,6 +167,7 @@ export function GoogleDriveBackupSettingsView({
   onDisconnect,
   onRefresh,
   onRestore,
+  onScheduleChange,
 }: GoogleDriveBackupSettingsViewProps) {
   const connected = status.connection_status === "connected";
   const attention =
@@ -193,252 +192,166 @@ export function GoogleDriveBackupSettingsView({
   }
 
   return (
-    <Card className="border-border bg-card">
-      <CardHeader className="border-b border-border">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle>Google Drive backup</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Keep five private workspace snapshots in Drive app data.
-            </p>
-          </div>
-          <Badge variant={statusVariant}>{statusLabel}</Badge>
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-5 py-5">
+    <div className="flex flex-col gap-7">
+      <SettingsGroup
+        title="Google Drive backup"
+        action={
+          <StatusPill tone={statusVariant === "destructive" ? "danger" : connected ? "sage" : "mute"} dot>
+            {statusLabel}
+          </StatusPill>
+        }
+      >
         {!status.configured ? (
-          <div className="flex gap-3 border border-destructive/30 bg-destructive/10 p-3">
-            <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-foreground">Backup is unavailable</p>
-              <p className="text-xs text-muted-foreground">
-                Google Drive credentials have not been configured for this installation.
-              </p>
-            </div>
-          </div>
+          <SettingsRow
+            leading={<CloudOff aria-hidden="true" className="size-4 shrink-0 text-danger" />}
+            label="Backup is unavailable"
+            hint="Google Drive credentials have not been configured for this installation."
+          />
         ) : !connected ? (
-          <div className="grid gap-4 border border-border bg-muted/30 p-4 md:grid-cols-[1fr_auto] md:items-center">
-            <div className="flex gap-3">
-              {attention ? (
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              ) : (
-                <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-              )}
-              <div>
-                <p className="text-sm font-medium text-foreground">
-                  {attention ? "Reconnect Google Drive" : "Back up this workspace"}
-                </p>
-                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
-                  {attention
-                    ? "Authorization must be renewed before automatic or manual backups can continue."
-                    : "Connect one Google account to enable daily snapshots and cross-device restore."}
-                </p>
-              </div>
-            </div>
-            <Button type="button" onClick={onConnect} disabled={locked}>
-              <Cloud className="h-4 w-4" />
+          <SettingsRow
+            leading={attention ? <AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-danger" /> : null}
+            label={attention ? "Reconnect Google Drive" : "Google account"}
+            hint={
+              attention
+                ? "Authorization must be renewed before automatic or manual backups can continue."
+                : "Not connected. Keep five private workspace snapshots in Drive app data, made daily."
+            }
+          >
+            <Button type="button" size="sm" variant="outline" onClick={onConnect} disabled={locked}>
+              <Cloud aria-hidden="true" />
               {attention ? "Reconnect" : "Connect Google Drive"}
             </Button>
-          </div>
+          </SettingsRow>
         ) : (
           <>
-            <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-4">
-              <div className="min-w-0 bg-card p-3">
-                <p className="text-xs text-muted-foreground">Google account</p>
-                <p className="mt-1 truncate text-sm font-medium text-foreground">
-                  {status.google_email ?? "Connected account"}
-                </p>
-              </div>
-              <div className="bg-card p-3">
-                <p className="text-xs text-muted-foreground">Schedule</p>
-                <p className="mt-1 text-sm font-medium text-foreground">Daily backup</p>
-              </div>
-              <div className="bg-card p-3">
-                <p className="text-xs text-muted-foreground">Last successful</p>
-                <p className="mt-1 text-sm font-medium text-foreground">
-                  {formatDateTime(status.last_success_at)}
-                </p>
-              </div>
-              <div className="bg-card p-3">
-                <p className="text-xs text-muted-foreground">Retention</p>
-                <p className="mt-1 text-sm font-medium text-foreground">5 snapshots</p>
-              </div>
-            </div>
-
-            {active && status.active_operation ? (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 border border-border bg-muted/40 p-3"
-                aria-live="polite"
-              >
-                <div className="flex items-center gap-2">
-                  {active ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                  ) : status.active_operation.status === "failed" ? (
-                    <AlertTriangle className="h-4 w-4 text-destructive" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-                  )}
-                  <span className="text-sm font-medium text-foreground">
+            <SettingsRow label="Google account" hint="Keeps five private workspace snapshots in Drive app data.">
+              <span className="max-w-full truncate font-mono text-xs text-mute">{status.google_email ?? "Connected account"}</span>
+            </SettingsRow>
+            <SettingsRow
+              label="Daily backup"
+              hint={status.enabled ? "Retention: 5 snapshots. Older ones are deleted." : "Paused. No backups run, including Back up now."}
+            >
+              <Switch
+                aria-label="Daily backup"
+                checked={status.enabled}
+                disabled={locked}
+                onCheckedChange={onScheduleChange}
+              />
+            </SettingsRow>
+            <SettingsRow
+              label="Last successful"
+              hint={
+                active && status.active_operation ? (
+                  <span aria-live="polite" className="inline-flex items-center gap-1.5">
+                    <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
                     {operationLabel(status.active_operation)}
                   </span>
-                </div>
-                <Button type="button" onClick={onBackup} disabled>
-                  <CloudUpload className="h-4 w-4" />
-                  Back up now
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-muted/30 p-3">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CalendarClock className="h-4 w-4" />
-                  <span>Next backup {formatDateTime(status.next_due_at)}</span>
-                </div>
-                <Button type="button" onClick={onBackup} disabled={locked}>
-                  <CloudUpload className="h-4 w-4" />
-                  Back up now
-                </Button>
-              </div>
-            )}
-
-            <section aria-labelledby="restore-points-heading">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-                <div>
-                  <h3 id="restore-points-heading" className="text-sm font-semibold text-foreground">
-                    Backup history
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Restoring first creates a safety backup of your current workspace.
-                  </p>
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {listUnavailable && status.restore_points.length > 0
-                    ? `${status.restore_points.length} snapshots known`
-                    : `${backups.length} available`}
-                </span>
-              </div>
-
-              {listUnavailable && backups.length === 0 && status.restore_points.length > 0 ? (
-                <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-center">
-                  <AlertTriangle className="h-5 w-5 text-muted-foreground" />
-                  <p className="text-sm font-medium text-foreground">
-                    Backup history temporarily unavailable
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Refresh when Google Drive is available again.
-                  </p>
-                </div>
-              ) : backups.length === 0 ? (
-                <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-center">
-                  <DatabaseBackup className="h-5 w-5 text-muted-foreground" />
-                  <p className="text-sm font-medium text-foreground">No cloud snapshots yet</p>
-                  <p className="text-xs text-muted-foreground">
-                    Create the first backup to make this workspace restorable.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-border">
-                  {backups.map((backup) => {
-                    const counts = formatItemCounts(backup.item_counts);
-                    return (
-                      <div
-                        key={backup.backup_id}
-                        className="grid gap-3 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <p className="text-sm font-medium text-foreground">
-                              {formatDateTime(backup.completed_at ?? backup.started_at)}
-                            </p>
-                            <span className="text-xs text-muted-foreground">
-                              Schema {backup.schema_version}
-                            </span>
-                            {backup.app_version ? (
-                              <span className="text-xs text-muted-foreground">
-                                App {backup.app_version}
-                              </span>
-                            ) : null}
-                            <span className="text-xs text-muted-foreground">
-                              {formatBytes(backup.archive_size_bytes)}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                            {counts.length > 0 ? (
-                              counts.map((count) => <span key={count}>{count}</span>)
-                            ) : (
-                              <span>Item counts unavailable</span>
-                            )}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => onRestore(backup)}
-                          disabled={locked || !backup.restore_eligible}
-                          title={
-                            backup.restore_eligible
-                              ? "Preview and restore this snapshot"
-                              : "This snapshot cannot be restored by this version"
-                          }
-                        >
-                          <RotateCcw className="h-4 w-4" />
-                          Restore
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarClock aria-hidden="true" className="size-3" />
+                    {formatDateTime(status.last_success_at)}
+                    {status.enabled ? ` · Next backup ${formatDateTime(status.next_due_at)}` : null}
+                  </span>
+                )
+              }
+            >
+              <Button type="button" size="sm" variant="outline" onClick={onBackup} disabled={locked || !status.enabled}>
+                <CloudUpload aria-hidden="true" />
+                Back up now
+              </Button>
+            </SettingsRow>
           </>
         )}
-
         {error ? (
-          <p
-            className="border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-            role="alert"
-          >
+          <p className="px-4 py-3 text-danger" role="alert">
             {error}
           </p>
         ) : null}
         {message ? (
-          <p className="border border-border bg-muted p-3 text-sm text-foreground" role="status">
+          <p className="px-4 py-3 text-mute" role="status">
             {message}
           </p>
         ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            aria-label="Refresh backup status"
-            onClick={onRefresh}
-            disabled={actionPending}
-          >
-            <RefreshCw className="h-4 w-4" />
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+          <Button type="button" variant="ghost" size="sm" aria-label="Refresh backup status" onClick={onRefresh} disabled={actionPending}>
+            <RefreshCw aria-hidden="true" />
             Refresh
           </Button>
+          <span className="flex-1" />
           {connected ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={onDeleteBackups}
-                disabled={locked || backups.length === 0}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete cloud backups
-              </Button>
-              <Button type="button" variant="outline" onClick={onDisconnect} disabled={locked}>
-                <Unplug className="h-4 w-4" />
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={onDisconnect} disabled={locked}>
+                <Unplug aria-hidden="true" />
                 Disconnect
               </Button>
-            </div>
+              <Button type="button" variant="ghost" size="sm" className="text-danger hover:bg-danger/10 hover:text-danger" onClick={onDeleteBackups} disabled={locked || backups.length === 0}>
+                <Trash2 aria-hidden="true" />
+                Delete cloud backups
+              </Button>
+            </>
           ) : null}
         </div>
-      </CardContent>
-    </Card>
+      </SettingsGroup>
+
+      {connected ? (
+        <SettingsGroup
+          title="Backup history"
+          danger
+          action={
+            <span className="font-mono text-[11px] text-mute">
+              {listUnavailable && status.restore_points.length > 0 ? `${status.restore_points.length} snapshots known` : `${backups.length} available`}
+            </span>
+          }
+        >
+          <p className="px-4 py-3 text-[12.5px] leading-[18px] text-mute">
+            Restoring replaces everything in this workspace with the snapshot. A safety backup of your current workspace is made first.
+          </p>
+          {listUnavailable && backups.length === 0 && status.restore_points.length > 0 ? (
+            <SettingsRow
+              leading={<AlertTriangle aria-hidden="true" className="size-4 shrink-0 text-mute" />}
+              label="Backup history temporarily unavailable"
+              hint="Refresh when Google Drive is available again."
+            />
+          ) : backups.length === 0 ? (
+            <SettingsRow
+              leading={<DatabaseBackup aria-hidden="true" className="size-4 shrink-0 text-mute" />}
+              label="No cloud snapshots yet"
+              hint="Create the first backup to make this workspace restorable."
+            />
+          ) : (
+            backups.map((backup) => {
+              const counts = formatItemCounts(backup.item_counts);
+              return (
+                <SettingsRow
+                  key={backup.backup_id}
+                  label={formatDateTime(backup.completed_at ?? backup.started_at)}
+                  hint={
+                    <span className="font-mono text-[11.5px]">
+                      {[`Schema ${backup.schema_version}`, backup.app_version ? `App ${backup.app_version}` : null, formatBytes(backup.archive_size_bytes), ...(counts.length > 0 ? counts : ["Item counts unavailable"])]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  }
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
+                    onClick={() => onRestore(backup)}
+                    disabled={locked || !backup.restore_eligible}
+                    title={backup.restore_eligible ? "Preview and restore this snapshot" : "This snapshot cannot be restored by this version"}
+                  >
+                    <RotateCcw aria-hidden="true" />
+                    Restore
+                  </Button>
+                </SettingsRow>
+              );
+            })
+          )}
+        </SettingsGroup>
+      ) : null}
+    </div>
   );
 }
 
@@ -461,7 +374,7 @@ function DestructiveConfirmationDialog({
   const deleting = kind === "delete";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-none sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {deleting ? "Delete all cloud backups?" : "Disconnect Google Drive?"}
@@ -545,14 +458,13 @@ export function GoogleDriveBackupSettings() {
       authorization_failed: "Google Drive could not be connected. Try again.",
       not_configured: "Google Drive backup is not configured for this installation.",
     };
-    const messageUpdate = window.setTimeout(
-      () => setMessage(callbackMessages[driveResult] ?? "Google Drive connection returned."),
-      0
-    );
+    // Not cancelled on cleanup: the parameter is gone by the effect's second run (React runs it twice in development)
+    window.setTimeout(() => setMessage(callbackMessages[driveResult] ?? "Google Drive connection returned."), 0);
     const url = new URL(window.location.href);
     url.searchParams.delete("drive");
+    // Without it the settings page would fall back to Profile and unmount this message
+    url.searchParams.set("section", "backup");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    return () => window.clearTimeout(messageUpdate);
   }, []);
 
   useEffect(() => {
@@ -633,6 +545,21 @@ export function GoogleDriveBackupSettings() {
     }
   };
 
+  const changeSchedule = async (enabled: boolean) => {
+    setIsActionPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await setBackupSchedule(enabled);
+      // Resuming moves the next backup a full interval out, so read it back
+      await loadBackupData();
+    } catch (scheduleError) {
+      setError(safeBackupError(scheduleError));
+    } finally {
+      setIsActionPending(false);
+    }
+  };
+
   const beginRestore = async (backup: WorkspaceBackup) => {
     setIsActionPending(true);
     setError(null);
@@ -677,15 +604,10 @@ export function GoogleDriveBackupSettings() {
   return (
     <>
       {isLoading || !status ? (
-        <Card className="border-border bg-card" aria-label="Loading Google Drive backup settings">
-          <CardHeader className="border-b border-border">
-            <Skeleton className="h-5 w-48 rounded-none" />
-          </CardHeader>
-          <CardContent className="space-y-3 py-5">
-            <Skeleton className="h-20 w-full rounded-none" />
-            <Skeleton className="h-24 w-full rounded-none" />
-          </CardContent>
-        </Card>
+        <div aria-busy="true" aria-label="Loading Google Drive backup settings" className="flex flex-col gap-2">
+          <Skeleton className="h-3 w-32" />
+          <Skeleton className="h-40 w-full rounded-lg" />
+        </div>
       ) : (
         <GoogleDriveBackupSettingsView
           status={status}
@@ -695,6 +617,7 @@ export function GoogleDriveBackupSettings() {
           message={message}
           listUnavailable={Boolean(error) && status.connection_status === "connected"}
           onBackup={() => void beginBackup()}
+          onScheduleChange={(enabled) => void changeSchedule(enabled)}
           onConnect={() => void beginConnect()}
           onDeleteBackups={() => setConfirmationKind("delete")}
           onDisconnect={() => setConfirmationKind("disconnect")}

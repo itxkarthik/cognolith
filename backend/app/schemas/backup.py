@@ -12,14 +12,6 @@ from app.models.backup import (
 )
 
 
-class GoogleDriveConnectionStatusResponse(BaseModel):
-    status: DriveConnectionStatus
-    google_email: str | None = None
-    granted_scopes: list[str] = Field(default_factory=list)
-    connected_at: datetime | None = None
-    disconnected_at: datetime | None = None
-
-
 class GoogleDriveAuthorizationUrlResponse(BaseModel):
     authorization_url: str
 
@@ -81,6 +73,10 @@ class RestorePointSummary(BaseModel):
     created_at: datetime
     restore_eligible: bool
     item_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class BackupScheduleUpdate(BaseModel):
+    enabled: bool
 
 
 class GoogleDriveBackupStatusResponse(BaseModel):

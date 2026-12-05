@@ -26,6 +26,7 @@ from app.models.backup import (
 )
 from app.models.user import User
 from app.schemas.backup import (
+    BackupScheduleUpdate,
     DeleteBackupsConfirmationRequest,
     GoogleDriveAuthorizationUrlResponse,
     GoogleDriveBackupStatusResponse,
@@ -228,20 +229,6 @@ async def _trusted_remote_backups(
         raise _map_drive_error(error) from error
     finally:
         await _close_store(store)
-
-
-def _matching_local_backup(
-    session: SessionDep, user_id: int, remote: StoredBackup
-) -> WorkspaceBackup | None:
-    return session.exec(
-        select(WorkspaceBackup).where(
-            WorkspaceBackup.user_id == user_id,
-            WorkspaceBackup.backup_id == remote.metadata.backup_id,
-            WorkspaceBackup.remote_file_id == remote.remote_id,
-            WorkspaceBackup.status == BackupStatus.completed,
-            WorkspaceBackup.operation_kind == BackupOperationKind.snapshot,
-        )
-    ).one_or_none()
 
 
 def _adopt_remote_backups(
@@ -461,6 +448,25 @@ async def google_drive_status(
         active_operation=_operation_response(operation) if operation is not None else None,
         restore_points=restore_points,
     )
+
+
+@router.put("/google-drive/schedule", response_model=BackupScheduleUpdate)
+def update_backup_schedule(
+    payload: BackupScheduleUpdate, session: SessionDep, current_user: CurrentUser
+) -> BackupScheduleUpdate:
+    """Pause or resume the daily backup. Resuming waits a full interval before the next one."""
+    _require_configuration()
+    user_id = _current_user_id(current_user)
+    _connection(session, user_id)
+    schedule = session.exec(select(BackupSchedule).where(BackupSchedule.user_id == user_id)).one_or_none()
+    if schedule is None:
+        raise _error("Google Drive is not connected.", BackupApiErrorCode.reauthorization_required, 403)
+    if payload.enabled and not schedule.enabled:
+        schedule.next_due_at = datetime.now(UTC) + timedelta(hours=schedule.interval_hours)
+    schedule.enabled = payload.enabled
+    session.add(schedule)
+    session.commit()
+    return BackupScheduleUpdate(enabled=schedule.enabled)
 
 
 @router.delete("/google-drive")

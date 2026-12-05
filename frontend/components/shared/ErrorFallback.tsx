@@ -1,172 +1,80 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, RefreshCw, Home, AlertCircle } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 
-export type ErrorType =
-	| "render"
-	| "api"
-	| "auth"
-	| "network"
-	| "permission"
-	| "unknown";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export type ErrorType = "render" | "api" | "auth" | "network" | "permission" | "unknown";
 
 interface ErrorFallbackProps {
-	error: Error;
+	/** Whatever was thrown: Next passes `unknown`, and a thrown value need not be an Error */
+	error: unknown;
 	type?: ErrorType;
 	onReset: () => void;
 	onReport?: () => void;
+	/** Defaults to a full-screen layout; pass classes to sit inside a page panel instead */
+	className?: string;
 }
 
-/**
- * Determines error type from error message
- */
-export function getErrorType(error: Error): ErrorType {
-	const message = error.message.toLowerCase();
+/** Determines the error type from the error message. */
+export function getErrorType(error: unknown): ErrorType {
+	const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
 
-	if (message.includes("401") || message.includes("unauthorized")) {
-		return "auth";
-	}
-	if (message.includes("403") || message.includes("forbidden")) {
-		return "permission";
-	}
-	if (message.includes("4") && message.includes("0")) {
-		return "api";
-	}
-	if (message.includes("network") || message.includes("fetch")) {
-		return "network";
-	}
-	if (message.includes("render")) {
-		return "render";
-	}
-
+	if (message.includes("401") || message.includes("unauthorized")) return "auth";
+	if (message.includes("403") || message.includes("forbidden")) return "permission";
+	if (/\b[45]\d\d\b/.test(message)) return "api";
+	if (message.includes("network") || message.includes("fetch")) return "network";
+	if (message.includes("render")) return "render";
 	return "unknown";
 }
 
-/**
- * Renders error-specific UI and messaging
- */
-export function ErrorFallback({
-	error,
-	type,
-	onReset,
-	onReport,
-}: ErrorFallbackProps) {
-	const errorType = type || getErrorType(error);
+const COPY: Record<ErrorType, { title: string; description: string }> = {
+	render: { title: "This page couldn't load", description: "Something broke while showing it. Try again, or go back home." },
+	api: { title: "The server ran into a problem", description: "Your notes are safe. Try again in a moment." },
+	auth: { title: "You're signed out", description: "Your session expired. Sign in again to carry on." },
+	network: { title: "Can't reach the server", description: "Check that Cognolith is running and your connection is up, then try again." },
+	permission: { title: "You can't open this", description: "This item belongs to another account or was removed." },
+	unknown: { title: "Something went wrong", description: "Try again. If it keeps happening, report it from the Support page." },
+};
 
-	const errorConfig = {
-		render: {
-			title: "Something went wrong",
-			description: "A rendering error occurred. Try refreshing or going back.",
-			icon: AlertTriangle,
-			color: "bg-yellow-500/10 border-yellow-500/20 text-yellow-400",
-		},
-		api: {
-			title: "Service Error",
-			description:
-				"The server encountered an error. Please try again or contact support.",
-			icon: AlertCircle,
-			color: "bg-red-500/10 border-red-500/20 text-red-400",
-		},
-		auth: {
-			title: "Authentication Error",
-			description: "Your session has expired or access is denied. Please log in again.",
-			icon: AlertTriangle,
-			color: "bg-orange-500/10 border-orange-500/20 text-orange-400",
-		},
-		network: {
-			title: "Network Error",
-			description: "Unable to connect to the server. Check your internet connection.",
-			icon: AlertCircle,
-			color: "bg-zinc-500/10 border-zinc-500/20 text-zinc-400",
-		},
-		permission: {
-			title: "Access Denied",
-			description: "You don't have permission to access this resource.",
-			icon: AlertTriangle,
-			color: "bg-red-500/10 border-red-500/20 text-red-400",
-		},
-		unknown: {
-			title: "Unexpected Error",
-			description:
-				"An unexpected error occurred. Try refreshing the page or contact support.",
-			icon: AlertCircle,
-			color: "bg-gray-500/10 border-gray-500/20 text-gray-400",
-		},
-	};
-
-	const config = errorConfig[errorType];
-	const Icon = config.icon;
+/** The fallback shown by error boundaries, in the app's own palette for both themes. */
+export function ErrorFallback({ error, type, onReset, onReport, className }: ErrorFallbackProps) {
+	const copy = COPY[type ?? getErrorType(error)];
+	const digest = error instanceof Error && "digest" in error ? String(error.digest) : null;
 
 	return (
-		<div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4">
-			<div
-				className={`w-full max-w-md rounded-xl border ${config.color} bg-zinc-900 p-6 backdrop-blur`}
-			>
-				{/* Icon */}
-				<div className="mb-4 flex justify-center">
-					<Icon className="h-12 w-12" strokeWidth={1.5} />
-				</div>
+		<div role="alert" className={cn("flex min-h-[100dvh] items-center justify-center bg-background px-5", className)}>
+			<div className="flex w-full max-w-[360px] flex-col">
+				{digest ? <p className="font-mono text-[11.5px] text-mute">Error ref {digest}</p> : null}
+				<h1 className="mt-1.5 text-2xl font-semibold tracking-[-0.025em]">{copy.title}</h1>
+				<p className="mt-1.5 text-mute">{copy.description}</p>
 
-				{/* Title */}
-				<h1 className="text-center text-xl font-semibold text-zinc-100">
-					{config.title}
-				</h1>
-
-				{/* Description */}
-				<p className="mt-2 text-center text-sm text-zinc-400">{config.description}</p>
-
-				{/* Error Details (development only) */}
-				{process.env.NODE_ENV === "development" && (
+				{process.env.NODE_ENV === "development" && error instanceof Error ? (
 					<details className="mt-4">
-						<summary className="cursor-pointer text-xs font-medium text-zinc-500 hover:text-zinc-300">
-							Error Details
-						</summary>
-						<pre className="mt-2 max-h-32 overflow-auto rounded bg-zinc-950 p-2 text-xs text-zinc-400">
+						<summary className="cursor-pointer font-mono text-[11.5px] text-mute hover:text-foreground">Error details</summary>
+						<pre className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-raised p-3 font-mono text-xs text-mute">
 							{error.message}
-							{error.stack && `\n\n${error.stack}`}
+							{error.stack ? `\n\n${error.stack}` : null}
 						</pre>
 					</details>
-				)}
+				) : null}
 
-				{/* Action Buttons */}
-				<div className="mt-6 flex flex-col gap-2 sm:flex-row sm:gap-3">
-					<button
-						onClick={onReset}
-						className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition hover:bg-white active:scale-95 sm:flex-auto"
-					>
-						<RefreshCw className="h-4 w-4" />
+				<div className="mt-6 flex flex-wrap gap-2">
+					<Button onClick={onReset}>
+						<RotateCcw aria-hidden="true" />
 						Try again
-					</button>
-
-					{onReport && (
-						<button
-							onClick={onReport}
-							className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/50 px-4 py-2 text-sm font-medium text-zinc-300 transition hover:bg-zinc-800 active:scale-95 sm:flex-auto"
-						>
-							Report
-						</button>
-					)}
-
-					<Link
-						href="/"
-						className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/50 px-4 py-2 text-sm font-medium text-zinc-300 transition hover:bg-zinc-800 active:scale-95 sm:flex-auto"
-					>
-						<Home className="h-4 w-4" />
-						Home
-					</Link>
+					</Button>
+					<Button asChild variant="outline">
+						<Link href="/">Go home</Link>
+					</Button>
+					{onReport ? (
+						<Button variant="ghost" onClick={onReport}>
+							Send error report
+						</Button>
+					) : null}
 				</div>
-
-				{/* Help Text */}
-				<p className="mt-4 text-center text-xs text-zinc-500">
-					If the problem persists, please contact{" "}
-					<a
-						href="mailto:support@example.com"
-						className="text-zinc-400 underline hover:text-zinc-300"
-					>
-						support
-					</a>
-				</p>
 			</div>
 		</div>
 	);

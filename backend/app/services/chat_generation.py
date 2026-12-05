@@ -33,6 +33,8 @@ from app.services.generation_coordinator import CLAIM_LEASE_SECONDS, generation_
 from app.services.workspace_indexer import workspace_indexer
 
 logger = logging.getLogger(__name__)
+# On a question asked from a note: that note's id, always given to the model
+FOCUS_NOTE_KEY = "focus_note_id"
 
 GENERATION_FAILED_MESSAGE = "The AI response could not be completed."
 INTERRUPTED_MESSAGE = "The reply was interrupted. Retry to generate it again."
@@ -131,12 +133,23 @@ def ensure_no_active_generation(session_id: int) -> None:
 
 
 def create_generation_messages(
-    *, session: Session, user: User, chat_session: ChatSession, content: str
+    *,
+    session: Session,
+    user: User,
+    chat_session: ChatSession,
+    content: str,
+    focus_note_id: int | None = None,
 ) -> tuple[ChatMessages, ChatMessages, Event]:
     if chat_session.id is None or user.id is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
     now = datetime.now(UTC)
-    user_message = ChatMessages(session_id=chat_session.id, role=ChatRole.user, content=content)
+    user_message = ChatMessages(
+        session_id=chat_session.id,
+        role=ChatRole.user,
+        content=content,
+        # Kept on the question, so a retry or an edit of it still reads the note
+        generation_metadata={FOCUS_NOTE_KEY: focus_note_id} if focus_note_id else None,
+    )
     assistant = ChatMessages(
         session_id=chat_session.id,
         role=ChatRole.assistant,
@@ -177,11 +190,16 @@ def create_edited_messages(
     """
     if chat_session.id is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
-    editable_question(session=session, chat_session_id=chat_session.id, message_id=message_id)
+    edited = editable_question(
+        session=session, chat_session_id=chat_session.id, message_id=message_id
+    )
+    focus_note_id = _focus_note_id(edited)
     # The question and everything shown after it. Not "every later id": a retry of an
     # earlier answer is newer but sits above the edited question, and is kept
     thread = ordered_thread(
-        session.exec(select(ChatMessages).where(col(ChatMessages.session_id) == chat_session.id)).all()
+        session.exec(
+            select(ChatMessages).where(col(ChatMessages.session_id) == chat_session.id)
+        ).all()
     )
     position = next(index for index, message in enumerate(thread) if message.id == message_id)
     session.exec(
@@ -192,8 +210,17 @@ def create_edited_messages(
     # The loaded list still holds the deleted rows; saving the chat must not cascade to them
     session.expire(chat_session, ["messages"])
     return create_generation_messages(
-        session=session, user=user, chat_session=chat_session, content=content
+        session=session,
+        user=user,
+        chat_session=chat_session,
+        content=content,
+        focus_note_id=focus_note_id,
     )
+
+
+def _focus_note_id(question: ChatMessages) -> int | None:
+    """The note an "Ask about this note" question was about, if it was one."""
+    return (question.generation_metadata or {}).get(FOCUS_NOTE_KEY)
 
 
 def ensure_retryable(
@@ -454,7 +481,11 @@ def _start_failed_event(message: str) -> str:
 
 
 def _prepare_rag_in_own_session(
-    *, user_id: int, query: str, conversation_history: list[dict[str, Any]]
+    *,
+    user_id: int,
+    query: str,
+    conversation_history: list[dict[str, Any]],
+    focus_note_id: int | None = None,
 ) -> PreparedRAGResponse:
     """
     Run retrieval in a worker thread with its own DB session. A cancelled stream
@@ -466,20 +497,27 @@ def _prepare_rag_in_own_session(
             user_id=user_id,
             query=query,
             conversation_history=conversation_history,
+            focus_note_id=focus_note_id,
         )
 
 
 BeginReply = Callable[[Session, User, ChatSession], tuple[ChatMessages, ChatMessages, Event]]
 
 
-def stream_new_reply(*, user_id: int, session_id: int, content: str) -> AsyncGenerator[str, None]:
+def stream_new_reply(
+    *, user_id: int, session_id: int, content: str, focus_note_id: int | None = None
+) -> AsyncGenerator[str, None]:
     """Answer a new question; its rows are written once the stream runs."""
 
     def begin(
         session: Session, user: User, chat_session: ChatSession
     ) -> tuple[ChatMessages, ChatMessages, Event]:
         return create_generation_messages(
-            session=session, user=user, chat_session=chat_session, content=content
+            session=session,
+            user=user,
+            chat_session=chat_session,
+            content=content,
+            focus_note_id=focus_note_id,
         )
 
     return stream_chat_generation(user_id=user_id, session_id=session_id, begin=begin)
@@ -527,6 +565,7 @@ class _StartedReply:
     session_id: int
     question_id: int
     question: str
+    focus_note_id: int | None
     reply_id: int
     cancellation: Event
     started_event: str
@@ -564,6 +603,7 @@ def _start_reply(*, user_id: int, session_id: int, begin: BeginReply) -> _Starte
                 session_id=session_id,
                 question_id=question.id,
                 question=question.content,
+                focus_note_id=_focus_note_id(question),
                 reply_id=reply.id,
                 cancellation=cancellation,
                 started_event=encode_sse(
@@ -719,6 +759,7 @@ async def stream_chat_generation(
             )
         )
         released = True
+
     try:
         yield started.started_event
         context = await asyncio.to_thread(
@@ -732,6 +773,7 @@ async def stream_chat_generation(
             user_id=user_id,
             query=started.question,
             conversation_history=context.history,
+            focus_note_id=started.focus_note_id,
         )
         yield encode_sse(
             "retrieval_complete",
@@ -772,9 +814,7 @@ async def stream_chat_generation(
         validation = validate_grounded_answer(draft, valid_citation_ids=valid_ids)
         repair_attempted = prepared.grounded and not validation.is_valid
         if repair_attempted:
-            yield encode_sse(
-                "answer_reset", {"message_id": reply_id, "reason": "grounding_repair"}
-            )
+            yield encode_sse("answer_reset", {"message_id": reply_id, "reason": "grounding_repair"})
             draft = ""
             repair_messages = build_grounding_repair_messages(
                 messages=prepared.messages, draft=original_draft, valid_citation_ids=valid_ids

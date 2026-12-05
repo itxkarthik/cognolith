@@ -62,6 +62,18 @@ export async function listNotes(params: ListNotesParams = {}): Promise<NoteList>
 	return { ...response.data, data: await withQueuedEdits(response.data.data ?? []) };
 }
 
+const NOTE_PAGE = 100; // the API's largest page
+
+/** Every note matching `params`, a page at a time. A note edited meanwhile can move pages; it is listed once. */
+export async function listAllNotes(params: Omit<ListNotesParams, "skip" | "limit"> = {}): Promise<NoteResponse[]> {
+	const notes = new Map<number, NoteResponse>();
+	for (let skip = 0; ; skip += NOTE_PAGE) {
+		const page = await listNotes({ ...params, skip, limit: NOTE_PAGE });
+		page.data.forEach((note) => notes.set(note.id, note));
+		if (page.data.length < NOTE_PAGE || skip + NOTE_PAGE >= page.count) return [...notes.values()];
+	}
+}
+
 export async function getNoteById(id: number): Promise<NoteResponse> {
 	const response = await apiClient.get<NoteResponse>(`/notes/${id}`);
 	return response.data;
@@ -125,7 +137,7 @@ export async function updateFolder(id: number, payload: FolderUpdate): Promise<N
 	return response.data;
 }
 
-// Its notes and subfolders move up to its parent
+// Its subfolders are deleted too, and the notes in them all go to the trash
 export async function deleteFolder(id: number): Promise<MessageResponse> {
 	const response = await apiClient.delete<MessageResponse>(`/notes/folders/${id}`);
 	return response.data;

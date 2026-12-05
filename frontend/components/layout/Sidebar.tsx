@@ -1,148 +1,382 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useAuth } from "@/lib/hooks/useAuth";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
 import {
-  LayoutDashboard,
-  Database,
+  ChevronRight,
   FileText,
-  NotebookPen,
+  Files,
+  Home,
+  LogOut,
   MessageSquare,
+  MoonStar,
+  Plus,
+  PenLine,
   Search,
   Settings,
-  HelpCircle,
-  Plus,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Share2,
+  SunMedium,
   Trash2,
+  User,
+  type LucideIcon,
 } from "lucide-react";
-import { Button } from "@/components/ui";
-import { cn } from "@/lib/utils/cn";
 
-const iconMap: Record<string, React.ReactNode> = {
-  dashboard: <LayoutDashboard className="h-4 w-4" />,
-  database: <Database className="h-4 w-4" />,
-  description: <FileText className="h-4 w-4" />,
-  note: <NotebookPen className="h-4 w-4" />,
-  smart_toy: <MessageSquare className="h-4 w-4" />,
-  search: <Search className="h-4 w-4" />,
-  settings: <Settings className="h-4 w-4" />,
-  help: <HelpCircle className="h-4 w-4" />,
-  trash: <Trash2 className="h-4 w-4" />,
-};
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { initials, useAccountActions } from "@/components/layout/AccountActions";
+import { openCommandPalette } from "@/components/layout/CommandCenter";
+import { useTextPrompt } from "@/components/ui/text-prompt";
+import { useNoteStore } from "@/store/noteStore";
+import { useOpenFolders } from "@/lib/devicePreferences";
+import { cn } from "@/lib/utils";
+import type { NoteFolder, NoteResponse } from "@/types";
+import { BrandMark } from "@/components/shared/BrandMark";
 
-const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/dashboard/knowledge-graph", label: "Knowledge Base", icon: "database" },
-  { href: "/dashboard/documents", label: "Documents", icon: "description" },
-  { href: "/dashboard/notes", label: "Notes", icon: "note" },
-  { href: "/dashboard/chat", label: "Chat Assistant", icon: "smart_toy" },
-  { href: "/dashboard/search", label: "Search", icon: "search" },
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+const MAIN_NAV: NavItem[] = [
+  { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/dashboard/notes", label: "Notes", icon: PenLine },
+  { href: "/dashboard/documents", label: "Documents", icon: FileText },
+  { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
+  { href: "/dashboard/knowledge-graph", label: "Graph", icon: Share2 },
 ];
 
-const secondaryNavItems = [
-  { href: "/dashboard/trash", label: "Trash", icon: "trash" },
-  { href: "/dashboard/settings", label: "Settings", icon: "settings" },
-  { href: "/dashboard/support", label: "Support", icon: "help" },
+const WORKSPACE_NAV: NavItem[] = [
+  { href: "/dashboard/trash", label: "Trash", icon: Trash2 },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
-interface NavItemProps {
-  item: { href: string; label: string; icon: string };
-  isActive: boolean;
-  expanded: boolean;
+export function isActiveRoute(pathname: string, href: string): boolean {
+  return href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavItem({ item, isActive, expanded }: NavItemProps) {
+function NavMenu({ items, pathname, label }: { items: NavItem[]; pathname: string; label: string }) {
   return (
-    <Link
-      href={item.href}
-      className={cn(
-        "flex h-10 items-center border text-sm transition-colors",
-        expanded ? "gap-2 px-3" : "justify-center px-0",
-        isActive
-          ? "border-border bg-accent text-foreground"
-          : "border-transparent text-muted-foreground hover:border-border hover:bg-muted"
-      )}
-      title={item.label}
-    >
-      <span className="shrink-0 text-muted-foreground">{iconMap[item.icon] || iconMap.dashboard}</span>
-      {expanded ? <span className="truncate">{item.label}</span> : null}
-    </Link>
+    <SidebarMenu aria-label={label}>
+      {items.map(({ href, label: itemLabel, icon: Icon }) => {
+        const active = isActiveRoute(pathname, href);
+        return (
+          <SidebarMenuItem key={href}>
+            <SidebarMenuButton asChild isActive={active} tooltip={itemLabel}>
+              <Link href={href} aria-current={active ? "page" : undefined}>
+                <Icon strokeWidth={1.75} aria-hidden="true" />
+                <span>{itemLabel}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
   );
 }
 
-interface SidebarProps {
-  expanded: boolean;
-  onToggle: () => void;
+/** Each folder's subfolders by parent id, A to Z. A folder whose parent is missing sits at the top level. */
+export function folderChildren(folders: NoteFolder[]): Map<number | null, NoteFolder[]> {
+  const ids = new Set(folders.map((folder) => folder.id));
+  const children = new Map<number | null, NoteFolder[]>();
+  for (const folder of [...folders].sort((a, b) => a.name.localeCompare(b.name))) {
+    const parent = folder.parent_folder_id != null && ids.has(folder.parent_folder_id) ? folder.parent_folder_id : null;
+    children.set(parent, [...(children.get(parent) ?? []), folder]);
+  }
+  return children;
 }
 
-export function Sidebar({ expanded, onToggle }: SidebarProps) {
-  const pathname = usePathname();
-  const { user } = useAuth();
+/** The folder and every folder above it: the branches to open so it shows. */
+export function folderPath(folderId: number | null, folders: NoteFolder[]): Set<number> {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const path = new Set<number>();
+  for (let id = folderId; id !== null && byId.has(id) && !path.has(id); id = byId.get(id)?.parent_folder_id ?? null) {
+    path.add(id);
+  }
+  return path;
+}
+
+/** The sidebar's file tree, like Obsidian's explorer: one open path at a time, notes inside their folders. */
+function FolderNav({ pathname }: { pathname: string }) {
+  const router = useRouter();
+  const folders = useNoteStore((state) => state.folders);
+  const storeNotes = useNoteStore((state) => state.notes);
+  const selectedNote = useNoteStore((state) => state.selectedNote);
+  const storedNotes = useNoteStore((state) => state.allNotes);
+  const activeFolderId = useNoteStore((state) => state.filters.folderId);
+  const fetchFolders = useNoteStore((state) => state.fetchFolders);
+  const createFolder = useNoteStore((state) => state.createFolder);
+  const setFolderFilter = useNoteStore((state) => state.setFolderFilter);
+  const setSelectedNote = useNoteStore((state) => state.setSelectedNote);
+  const { ask, dialog } = useTextPrompt();
+  const onNotes = isActiveRoute(pathname, "/dashboard/notes");
+  // Notes the page just loaded or saved win over the shared list's copy
+  const allNotes = useMemo(() => {
+    const byId = new Map(storedNotes.map((note) => [note.id, note]));
+    storeNotes.forEach((note) => byId.set(note.id, note));
+    return [...byId.values()];
+  }, [storeNotes, storedNotes]);
+  const children = useMemo(() => folderChildren(folders), [folders]);
+  const notesIn = useMemo(() => {
+    const ids = new Set(folders.map((folder) => folder.id));
+    const byFolder = new Map<number | null, NoteResponse[]>();
+    for (const note of [...allNotes].sort((a, b) => (a.title || "Untitled").localeCompare(b.title || "Untitled"))) {
+      const folderId = note.folder_id != null && ids.has(note.folder_id) ? note.folder_id : null;
+      byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), note]);
+    }
+    return byFolder;
+  }, [allNotes, folders]);
+
+  const [expanded, setExpanded] = useOpenFolders();
+
+  // Opening a note reveals it: its folder path opens and every other branch closes. The note the page picks
+  // on load (no note before it) is skipped, so the folders left open before a refresh stay open.
+  const selectedId = selectedNote?.id ?? null;
+  const selectedFolderId = selectedNote?.folder_id ?? null;
+  const previousSelectedId = useRef<number | null>(null);
+  useEffect(() => {
+    const previous = previousSelectedId.current;
+    previousSelectedId.current = selectedId;
+    if (previous === selectedId || previous === null || selectedId === null || folders.length === 0) return;
+    const path = folderPath(selectedFolderId, folders);
+    if ([...path].some((id) => !expanded.has(id))) setExpanded(path);
+  }, [expanded, folders, selectedFolderId, selectedId, setExpanded]);
+
+  useEffect(() => {
+    void fetchFolders();
+  }, [fetchFolders]);
+
+  // The store keeps the list current as notes are added, saved and deleted; a folder change can trash notes, so reload then
+  useEffect(() => {
+    void useNoteStore.getState().refreshAllNotes().catch(() => undefined);
+  }, [folders.length]);
+
+  const showFolder = (folderId: number | null) => {
+    setFolderFilter(folderId);
+    if (!onNotes) router.push("/dashboard/notes");
+  };
+
+  const toggleFolder = (folder: NoteFolder) => {
+    if (expanded.has(folder.id)) {
+      // Closing a folder closes everything inside it; a list showing it goes back to all notes
+      setExpanded(new Set([...expanded].filter((id) => !folderPath(id, folders).has(folder.id))));
+      if (activeFolderId === folder.id) showFolder(null);
+    } else {
+      setExpanded(folderPath(folder.id, folders));
+      showFolder(folder.id);
+    }
+  };
+
+  // A note picked in the tree also sets the list to where it sits: its folder, or all notes for a note at the root
+  const openNote = (note: NoteResponse) => {
+    const folderId = note.folder_id != null && folders.some((folder) => folder.id === note.folder_id) ? note.folder_id : null;
+    if (activeFolderId !== folderId) setFolderFilter(folderId);
+    if (onNotes) setSelectedNote(note);
+    else router.push(`/dashboard/notes?note=${note.id}`);
+  };
+
+  const newFolder = async () => {
+    const name = await ask({ title: "New folder", label: "Folder name", confirmLabel: "Create" });
+    if (!name) return;
+    try {
+      const folder = await createFolder({ name });
+      router.push(`/dashboard/notes?folder=${folder.id}`);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The folder could not be created.");
+    }
+  };
+
+  const folderRow = (folder: NoteFolder) => {
+    const open = expanded.has(folder.id);
+    return (
+      <>
+        <ChevronRight aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-90")} />
+        <span className={cn("truncate", onNotes && activeFolderId === folder.id && "font-medium text-sage")}>{folder.name}</span>
+      </>
+    );
+  };
+
+  // A folder's open contents: subfolders first, then its notes, each level drawn with an indent guide
+  const contents = (folderId: number) => {
+    const subfolders = children.get(folderId) ?? [];
+    const notes = notesIn.get(folderId) ?? [];
+    if (subfolders.length === 0 && notes.length === 0) return <p className="py-1 pl-2 text-[12.5px] text-mute">Empty</p>;
+    return (
+      <SidebarMenuSub className="mr-0 pr-0">
+        {subfolders.map((folder) => (
+          <SidebarMenuSubItem key={`folder:${folder.id}`}>
+            <SidebarMenuSubButton asChild size="sm" className="w-full text-[13px]">
+              <button type="button" aria-expanded={expanded.has(folder.id)} onClick={() => toggleFolder(folder)}>
+                {folderRow(folder)}
+              </button>
+            </SidebarMenuSubButton>
+            {expanded.has(folder.id) ? contents(folder.id) : null}
+          </SidebarMenuSubItem>
+        ))}
+        {notes.map((note) => noteLeaf(note, true))}
+      </SidebarMenuSub>
+    );
+  };
+
+  const noteLeaf = (note: NoteResponse, nested: boolean) => {
+    const active = onNotes && selectedNote?.id === note.id;
+    const label = (active ? selectedNote?.title : note.title) || "Untitled";
+    const body = (
+      <button type="button" aria-current={active ? "page" : undefined} onClick={() => openNote(note)}>
+        <FileText strokeWidth={1.75} aria-hidden="true" className="text-mute" />
+        <span className="truncate">{label}</span>
+      </button>
+    );
+    return nested ? (
+      <SidebarMenuSubItem key={`note:${note.id}`}>
+        <SidebarMenuSubButton asChild isActive={active} size="sm" className="w-full text-[13px]">
+          {body}
+        </SidebarMenuSubButton>
+      </SidebarMenuSubItem>
+    ) : (
+      <SidebarMenuItem key={`note:${note.id}`}>
+        <SidebarMenuButton asChild isActive={active} size="sm" className="text-[13px]">
+          {body}
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-30 hidden h-full overflow-hidden border-r border-border bg-background transition-[width] duration-200 ease-out lg:flex lg:flex-col",
-        expanded ? "w-64" : "w-16"
-      )}
-    >
-      <div className={cn("border-b border-border", expanded ? "p-5" : "p-2")}>
-        <div className={cn("flex items-start", expanded ? "justify-between gap-3" : "justify-center")}>
-          <div className={cn("min-w-0", expanded ? "block" : "hidden")}>
-            <p className="truncate text-xs text-muted-foreground">Personal knowledge workspace</p>
-            <h1 className="mt-1 truncate text-base font-bold text-foreground">Cognolith</h1>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Notes, documents, chats, and graph relationships in one workspace.
-            </p>
-          </div>
-          {!expanded ? <h1 className="sr-only">Cognolith</h1> : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            onClick={onToggle}
-            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            className="shrink-0"
+    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      {dialog}
+      <SidebarGroupLabel className="font-mono text-[11px] font-medium tracking-[0.02em] text-mute">FOLDERS</SidebarGroupLabel>
+      <SidebarGroupAction aria-label="New folder" title="New folder" onClick={() => void newFolder()}>
+        <Plus aria-hidden="true" />
+      </SidebarGroupAction>
+      <SidebarMenu aria-label="Folders and notes">
+        <SidebarMenuItem>
+          <SidebarMenuButton size="sm" className="text-[13px]" isActive={onNotes && activeFolderId === null} onClick={() => showFolder(null)}>
+            <Files strokeWidth={1.75} aria-hidden="true" />
+            <span>All notes</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        {(children.get(null) ?? []).map((folder) => (
+          <SidebarMenuItem key={`folder:${folder.id}`}>
+            <SidebarMenuButton size="sm" className="text-[13px]" aria-expanded={expanded.has(folder.id)} onClick={() => toggleFolder(folder)}>
+              {folderRow(folder)}
+            </SidebarMenuButton>
+            {expanded.has(folder.id) ? contents(folder.id) : null}
+          </SidebarMenuItem>
+        ))}
+        {(notesIn.get(null) ?? []).map((note) => noteLeaf(note, false))}
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+function AccountMenu() {
+  const { user, mounted, isDark, toggleTheme, signOut, isSigningOut } = useAccountActions();
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" tooltip="Account" aria-label="Account menu" className="h-11">
+              <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-subtle font-mono text-[10.5px] font-medium text-foreground">
+                {initials(user?.full_name, user?.email)}
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate font-medium text-foreground">{user?.full_name || user?.email || "Account"}</span>
+                <span className="truncate font-mono text-[11px] text-mute">{user?.email}</span>
+              </span>
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-56">
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/settings">
+                <User aria-hidden="true" />
+                Profile and settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={toggleTheme}>
+              {mounted && isDark ? <SunMedium aria-hidden="true" /> : <MoonStar aria-hidden="true" />}
+              {mounted ? (isDark ? "Light theme" : "Dark theme") : "Switch theme"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => void signOut()}>
+              <LogOut aria-hidden="true" />
+              {isSigningOut ? "Signing out…" : "Sign out"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+/** Desktop navigation (shadcn Sidebar, "icon" collapse: a strip of icons when closed). */
+export function AppSidebar() {
+  const pathname = usePathname();
+
+  return (
+    <Sidebar collapsible="icon" variant="inset" className="border-r-0">
+      <SidebarHeader className="gap-4 pt-3.5">
+        <div className="flex items-center gap-2.5 px-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
+          <Link
+            href="/dashboard"
+            className="flex flex-1 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sage/40 group-data-[collapsible=icon]:flex-none"
           >
-            {expanded ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
-          </Button>
-        </div>
-      </div>
-
-      <div className={cn(expanded ? "p-4" : "p-2")}>
-        <Button asChild className="mb-4 w-full justify-center overflow-hidden" variant="default">
-          <Link href="/dashboard/notes?new=1" title="New note" aria-label="New note">
-            <Plus className="h-4 w-4" />
-            {expanded ? <span>New note</span> : null}
+            <BrandMark />
+            <span className="text-[13.5px] font-semibold group-data-[collapsible=icon]:sr-only">Cognolith</span>
           </Link>
-        </Button>
+          <SidebarTrigger className="text-mute" aria-label="Toggle sidebar" />
+        </div>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={openCommandPalette}
+              tooltip="Search (Ctrl K)"
+              aria-label="Search, Control K"
+              className="border border-border bg-panel text-mute"
+            >
+              <Search strokeWidth={1.75} aria-hidden="true" />
+              <span className="flex-1">Search</span>
+              <Kbd className="group-data-[collapsible=icon]:hidden">Ctrl K</Kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-        <nav className="space-y-1">
-          {navItems.map((item) => {
-            const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
-            return <NavItem key={item.href} item={item} isActive={isActive} expanded={expanded} />;
-          })}
-        </nav>
-      </div>
+      <SidebarContent>
+        <SidebarGroup>
+          <NavMenu items={MAIN_NAV} pathname={pathname} label="Main" />
+        </SidebarGroup>
+        <FolderNav pathname={pathname} />
+        <SidebarGroup className="mt-auto">
+          <NavMenu items={WORKSPACE_NAV} pathname={pathname} label="Workspace" />
+        </SidebarGroup>
+      </SidebarContent>
 
-      <div className={cn("mt-auto border-t border-border", expanded ? "p-4" : "p-2")}>
-        <nav className="space-y-1">
-          {secondaryNavItems.map((item) => {
-            const isActive = pathname === item.href;
-            return <NavItem key={item.href} item={item} isActive={isActive} expanded={expanded} />;
-          })}
-        </nav>
-
-        {expanded ? (
-          <div className="mt-4 border-t border-border pt-4 text-xs text-muted-foreground">
-            <p className="truncate">{user?.full_name ?? "User"}</p>
-            <p className="truncate">{user?.email ?? "No email"}</p>
-          </div>
-        ) : null}
-      </div>
-    </aside>
+      <SidebarFooter className="border-t border-border">
+        <AccountMenu />
+      </SidebarFooter>
+    </Sidebar>
   );
 }

@@ -153,27 +153,29 @@ def health_live():
     return {"status": "alive"}
 
 
+def _model_key(name: str) -> str:
+    # Ollama lists a model pulled as "nomic-embed-text" under "nomic-embed-text:latest"
+    return name if ":" in name else f"{name}:latest"
+
+
 async def _check_ollama_connection() -> tuple[bool, list[str]]:
+    """Whether Ollama answers, and which configured models it doesn't have (name and tag must match)."""
+    required = [settings.OLLAMA_CHAT_MODEL, settings.OLLAMA_EMBEDDING_MODEL]
     ollama_tags_url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/tags"
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
             response = await client.get(ollama_tags_url)
             response.raise_for_status()
             payload = response.json()
-            installed_models = {
-                str(model.get("name", "")).split(":", maxsplit=1)[0]
+            installed = {
+                _model_key(str(model.get("name", "")))
                 for model in payload.get("models", [])
                 if isinstance(model, dict)
             }
-            required_models = {
-                settings.OLLAMA_CHAT_MODEL.split(":", maxsplit=1)[0],
-                settings.OLLAMA_EMBEDDING_MODEL.split(":", maxsplit=1)[0],
-            }
-            missing_models = sorted(required_models - installed_models)
-            return not missing_models, missing_models
+            return True, [model for model in required if _model_key(model) not in installed]
     except Exception as exc:
         logger.warning("Ollama readiness check failed: %s", exc)
-        return False, [settings.OLLAMA_CHAT_MODEL, settings.OLLAMA_EMBEDDING_MODEL]
+        return False, required
 
 
 @app.get("/health/ready")
@@ -181,16 +183,17 @@ async def _check_ollama_connection() -> tuple[bool, list[str]]:
 async def health_ready():
     """Readiness probe: verifies dependencies required to serve traffic."""
     db_ready = await test_db_connection()
-    ollama_ready, missing_models = await _check_ollama_connection()
+    ollama_reachable, missing_models = await _check_ollama_connection()
     require_ollama = settings.ENVIRONMENT == "production"
-    ready = db_ready and (ollama_ready or not require_ollama)
+    ready = db_ready and ((ollama_reachable and not missing_models) or not require_ollama)
 
     payload = {
         "status": "ready" if ready else "not_ready",
         "require_ollama": require_ollama,
         "dependencies": {
             "database": "up" if db_ready else "down",
-            "ollama": "up" if ollama_ready else "down",
+            # "up" means Ollama answered; missing_models says whether it can serve answers yet
+            "ollama": "up" if ollama_reachable else "down",
         },
         "ai": {
             "chat_model": settings.OLLAMA_CHAT_MODEL,

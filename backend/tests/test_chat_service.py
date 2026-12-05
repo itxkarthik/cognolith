@@ -199,3 +199,21 @@ class ChatServiceTests(TestCase):
             )
 
         self.assertEqual(chat_session.last_message_at.utcoffset(), timedelta(0))
+
+
+class ChatMessageContentTests(TestCase):
+    def test_questions_about_sql_and_code_comments_are_accepted(self) -> None:
+        for question in (
+            "How do I write a UNION SELECT in Postgres?",
+            "Explain /* comments */ in CSS",
+            "What does x = 1 -- \nmean in SQL?",
+        ):
+            self.assertEqual(ChatMessageCreate(content=question).content, question)
+
+    def test_line_breaks_in_a_question_are_kept(self) -> None:
+        question = "Sort this list:\n- pears\n- apples\n\n  indented line"
+        self.assertEqual(ChatMessageCreate(content=question).content, question)
+
+    def test_script_markup_is_still_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            ChatMessageCreate(content="<script>alert(1)</script>")

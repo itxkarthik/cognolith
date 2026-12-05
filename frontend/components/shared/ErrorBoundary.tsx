@@ -2,7 +2,30 @@
 
 import type { ReactNode } from "react";
 import { Component } from "react";
+import { toast } from "sonner";
+
 import { ErrorFallback, type ErrorType, getErrorType } from "./ErrorFallback";
+
+/** Sends an error to the app's /api/errors log. Never throws: reporting must not cause a second error. */
+export async function reportClientError(error: unknown, componentStack?: string | null): Promise<void> {
+	const err = error instanceof Error ? error : new Error(String(error));
+	try {
+		await fetch("/api/errors", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				message: err.message,
+				stack: err.stack,
+				componentStack: componentStack ?? undefined,
+				timestamp: new Date().toISOString(),
+				userAgent: navigator.userAgent,
+				url: window.location.href,
+			}),
+		});
+	} catch {
+		// Reporting is best-effort
+	}
+}
 
 interface ErrorBoundaryProps {
 	children: ReactNode;
@@ -29,7 +52,7 @@ interface ErrorBoundaryState {
  * @param showDetails - Show error details in development mode
  *
  * @example
- * <ErrorBoundary level="section" onError={reportToSentry}>
+ * <ErrorBoundary level="section" onError={logError}>
  *   <Dashboard />
  * </ErrorBoundary>
  */
@@ -59,40 +82,9 @@ export class ErrorBoundary extends Component<
 
 		// Log to external service in production
 		if (process.env.NODE_ENV === "production") {
-			this.reportError(error, errorInfo);
+			void reportClientError(error, errorInfo.componentStack);
 		}
 	}
-
-	/**
-	 * Report error to external service (e.g., Sentry, LogRocket)
-	 */
-	private readonly reportError = async (
-		error: Error,
-		errorInfo: React.ErrorInfo
-	): Promise<void> => {
-		try {
-			// Send to your error reporting service
-			const payload = {
-				message: error.message,
-				stack: error.stack,
-				componentStack: errorInfo.componentStack,
-				timestamp: new Date().toISOString(),
-				userAgent: typeof window !== "undefined" ? navigator.userAgent : "unknown",
-				url: typeof window !== "undefined" ? window.location.href : "unknown",
-			};
-
-			// Example: Send to your logging endpoint
-			await fetch("/api/errors", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-			}).catch(() => {
-				// Silently fail - don't throw if error reporting fails
-			});
-		} catch {
-			// Prevent error reporting from causing cascading errors
-		}
-	};
 
 	private readonly reset = (): void => {
 		this.setState({ hasError: false, error: undefined, errorType: undefined });
@@ -100,28 +92,17 @@ export class ErrorBoundary extends Component<
 
 	private readonly handleReport = (): void => {
 		if (this.state.error) {
-			this.reportError(this.state.error, {
-				componentStack: this.state.error.stack || "",
-			});
-			alert("Error report sent. Thank you for your feedback.");
+			void reportClientError(this.state.error).then(() => toast.success("Error report sent"));
 		}
 	};
 
 	private readonly renderMinimalError = (): ReactNode => {
 		return (
-			<div className="flex items-center justify-center px-4 py-6">
-				<div className="rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
-					<p className="font-medium">Component Error</p>
-					<p className="mt-1 text-red-300">
-						{this.state.error?.message ?? "An error occurred"}
-					</p>
-					<button
-						onClick={this.reset}
-						className="mt-3 inline-block rounded bg-red-500 px-3 py-1 text-xs font-medium text-white hover:bg-red-600"
-					>
-						Retry
-					</button>
-				</div>
+			<div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-danger/25 bg-raised px-4 py-3">
+				<p className="flex-1 text-danger">This part couldn&apos;t load.</p>
+				<button type="button" onClick={this.reset} className="font-medium text-sage hover:underline">
+					Try again
+				</button>
 			</div>
 		);
 	};

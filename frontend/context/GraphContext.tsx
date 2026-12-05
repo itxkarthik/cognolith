@@ -1,6 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+
+import { buildCanvas, type CanvasEdge, type CanvasFilters, type CanvasNode, type NodeKind } from '@/lib/graphCanvas';
 
 export interface GraphNode {
   id: number;
@@ -24,132 +26,101 @@ export interface GraphEdge {
   created_at: string;
 }
 
+export interface GraphDocument {
+  id: number;
+  title: string;
+  file_type: string;
+}
+
+export interface GraphTag {
+  id: number;
+  name: string;
+}
+
+/** A note attached to a document (its linked document) or a tag */
+export interface GraphMembership {
+  note_id: number;
+  target_id: number;
+}
+
 export interface GraphData {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  center_node_id?: number;
+  documents?: GraphDocument[];
+  tags?: GraphTag[];
+  note_documents?: GraphMembership[];
+  note_tags?: GraphMembership[];
 }
 
-export interface GraphFilters {
-  linkTypes: Set<string>;
-  searchQuery: string;
-  showArchived: boolean;
-}
+export type GraphFilters = CanvasFilters;
+
+export const DEFAULT_FILTERS: GraphFilters = {
+  kinds: new Set<NodeKind>(['note', 'document', 'tag']),
+  unlinkedOnly: false,
+  showArchived: false,
+  depth: 'all',
+};
 
 interface GraphContextType {
-  // Data
   graphData: GraphData | null;
   isLoading: boolean;
   error: string | null;
-
-  // Filters & Selection
   filters: GraphFilters;
-  selectedNodeId: number | null;
-  hoveredNodeId: number | null;
+  /** The selected node's key, e.g. "note:12" */
+  selectedKey: string | null;
 
-  // Actions
   setGraphData: (data: GraphData) => void;
   setIsLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
-  setSelectedNodeId: (id: number | null) => void;
-  setHoveredNodeId: (id: number | null) => void;
+  setSelectedKey: (key: string | null) => void;
   setFilters: (filters: Partial<GraphFilters>) => void;
-  toggleLinkTypeFilter: (linkType: string) => void;
+  toggleKind: (kind: NodeKind) => void;
   resetFilters: () => void;
 
-  // Computed
-  filteredEdges: GraphEdge[];
-  visibleNodes: GraphNode[];
+  /** What the canvas draws after filters (and depth from the selected node) */
+  canvas: { nodes: CanvasNode[]; edges: CanvasEdge[] };
 }
 
 const GraphContext = createContext<GraphContextType | undefined>(undefined);
+
+const toggled = <T,>(set: Set<T>, value: T) => {
+  const next = new Set(set);
+  if (!next.delete(value)) next.add(value);
+  return next;
+};
 
 export const GraphProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [graphData, setGraphData] = useState<GraphData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
-  const [hoveredNodeId, setHoveredNodeId] = useState<number | null>(null);
-  const [filters, setFiltersState] = useState<GraphFilters>({
-    linkTypes: new Set(['related', 'referenced', 'parent', 'child']),
-    searchQuery: '',
-    showArchived: false,
-  });
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [filters, setFiltersState] = useState<GraphFilters>(DEFAULT_FILTERS);
 
-  const setFilters = useCallback((newFilters: Partial<GraphFilters>) => {
-    setFiltersState((prev) => ({
-      ...prev,
-      ...newFilters,
-    }));
-  }, []);
+  const setFilters = useCallback((next: Partial<GraphFilters>) => setFiltersState((prev) => ({ ...prev, ...next })), []);
+  const toggleKind = useCallback((kind: NodeKind) => setFiltersState((prev) => ({ ...prev, kinds: toggled(prev.kinds, kind) })), []);
+  const resetFilters = useCallback(() => setFiltersState(DEFAULT_FILTERS), []);
 
-  const toggleLinkTypeFilter = useCallback((linkType: string) => {
-    setFiltersState((prev) => {
-      const newTypes = new Set(prev.linkTypes);
-      if (newTypes.has(linkType)) {
-        newTypes.delete(linkType);
-      } else {
-        newTypes.add(linkType);
-      }
-      return { ...prev, linkTypes: newTypes };
-    });
-  }, []);
-
-  const resetFilters = useCallback(() => {
-    setFiltersState({
-      linkTypes: new Set(['related', 'referenced', 'parent', 'child']),
-      searchQuery: '',
-      showArchived: false,
-    });
-  }, []);
-
-  // Compute filtered edges based on link type filters
-  const filteredEdges = graphData?.edges.filter((edge) => filters.linkTypes.has(edge.link_type)) ?? [];
-
-  // Compute visible nodes based on filters and filtered edges
-  const visibleNodes = graphData?.nodes.filter((node) => {
-    // Filter by archived status
-    if (!filters.showArchived && node.is_archived) {
-      return false;
-    }
-
-    // Filter by search query
-    if (filters.searchQuery) {
-      const query = filters.searchQuery.toLowerCase();
-      if (
-        !node.title.toLowerCase().includes(query) &&
-        !node.content_preview?.toLowerCase().includes(query)
-      ) {
-        // Only show if node is connected to visible edges or is the selected node
-        const isConnected = filteredEdges.some(
-          (edge) => edge.source_note_id === node.id || edge.target_note_id === node.id
-        );
-        if (!isConnected && node.id !== selectedNodeId) {
-          return false;
-        }
-      }
-    }
-
-    return true;
-  }) ?? [];
+  // Selection only reshapes the canvas when a depth is set, so picking a node doesn't re-lay out the whole graph
+  const focusKey = filters.depth === 'all' ? null : selectedKey;
+  const canvas = useMemo(
+    () => (graphData ? buildCanvas(graphData, filters, focusKey) : { nodes: [], edges: [] }),
+    [graphData, filters, focusKey]
+  );
 
   const value: GraphContextType = {
     graphData,
     isLoading,
     error,
     filters,
-    selectedNodeId,
-    hoveredNodeId,
+    selectedKey,
     setGraphData,
     setIsLoading,
     setError,
-    setSelectedNodeId,
-    setHoveredNodeId,
+    setSelectedKey,
     setFilters,
-    toggleLinkTypeFilter,
+    toggleKind,
     resetFilters,
-    filteredEdges,
-    visibleNodes,
+    canvas,
   };
 
   return <GraphContext.Provider value={value}>{children}</GraphContext.Provider>;
