@@ -9,6 +9,8 @@
 
 /* Approved redesign (2026-12-01): green-black and bone, sage accent. See DESIGN.md. */
 :root {
+  --editor-size: 15px;
+  --editor-leading: 26px;
   --bg: #f4f3ee;
   --panel: #fafaf7;
   --raised: #ffffff;
@@ -248,4 +250,22 @@
   [contenteditable="true"] {
     font-size: 16px !important;
   }
+}
+
+/* Device preferences from Settings → Appearance, set on <html> by DashboardLayout */
+[data-editor-size="14"] {
+  --editor-size: 14px;
+  --editor-leading: 24px;
+}
+[data-editor-size="17"] {
+  --editor-size: 17px;
+  --editor-leading: 29px;
+}
+[data-density="compact"] [data-list-row] {
+  min-height: 0;
+  padding-block: 6px;
+}
+[data-density="compact"] [data-list-row="fixed"] {
+  height: 36px;
+  padding-block: 0;
 }

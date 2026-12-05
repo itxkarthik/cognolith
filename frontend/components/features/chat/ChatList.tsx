@@ -117,6 +117,7 @@ export function ChatList({ className }: { className?: string }) {
                     key={session.id}
                     href={href}
                     aria-current={active ? "page" : undefined}
+                    data-list-row
                     className={cn("flex flex-col gap-0.5 rounded-md px-2.5 py-2 hover:bg-subtle", active && "bg-subtle")}
                   >
                     <span className="flex items-center gap-1.5 font-medium">

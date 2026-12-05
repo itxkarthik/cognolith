@@ -106,6 +106,7 @@ export default function TrashPage() {
                 key={item.id}
                 aria-current={current}
                 onClick={() => setSelectedKey(key(entry))}
+                data-list-row
                 className={cn(
                   "group grid min-h-12 cursor-default grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-2 pl-5 pr-3 hover:bg-subtle md:grid-cols-[minmax(0,1fr)_120px_90px_auto]",
                   current && "wide:bg-subtle"

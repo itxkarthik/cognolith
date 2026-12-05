@@ -16,7 +16,9 @@ import { initials } from "@/components/layout/AccountActions";
 import { PagePanel } from "@/components/layout/PagePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { updateMe } from "@/lib/api/auth";
+import { PREFERENCES, usePreference } from "@/lib/devicePreferences";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { cn } from "@/lib/utils/cn";
 import { useAuthStore } from "@/store/authStore";
@@ -102,30 +104,67 @@ function ProfileSection() {
   );
 }
 
+/** A row of mutually exclusive buttons, like the board's segmented controls. */
+function Segmented<T extends string>({ label, options, value, onChange }: { label: string; options: readonly { value: T; label: string }[]; value: T | undefined; onChange: (value: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex rounded-[7px] border border-border bg-panel p-0.5">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "h-[26px] rounded-[5px] px-2.5 text-[12.5px] font-medium text-mute hover:text-foreground",
+            value === option.value && "bg-raised text-foreground shadow-[0_0_0_1px_var(--hairline)]"
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const THEMES = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+] as const;
+const EDITOR_SIZES = PREFERENCES.editorSize.values.map((value) => ({ value, label: value }));
+const DENSITIES = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
+] as const;
+
 function AppearanceSection() {
   const { theme, setTheme } = useTheme();
+  const [editorSize, setEditorSize] = usePreference("editorSize");
+  const [density, setDensity] = usePreference("density");
+  const [keepDetails, setKeepDetails] = usePreference("keepDetails");
+  const [openToday, setOpenToday] = usePreference("openToday");
   return (
     <>
       <SettingsGroup title="Appearance">
         <SettingsRow label="Theme" hint="System follows your computer's setting.">
-          <div role="group" aria-label="Theme" className="inline-flex rounded-[7px] border border-border bg-panel p-0.5">
-            {(["system", "light", "dark"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={theme === value}
-                onClick={() => setTheme(value)}
-                className={cn(
-                  "h-[26px] rounded-[5px] px-2.5 text-[12.5px] font-medium capitalize text-mute hover:text-foreground",
-                  theme === value && "bg-raised text-foreground shadow-[0_0_0_1px_var(--hairline)]"
-                )}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Theme" options={THEMES} value={theme as (typeof THEMES)[number]["value"] | undefined} onChange={setTheme} />
+        </SettingsRow>
+        <SettingsRow label="Editor text size" hint="Body text in notes. The interface stays the same.">
+          <Segmented label="Editor text size" options={EDITOR_SIZES} value={editorSize} onChange={setEditorSize} />
+        </SettingsRow>
+        <SettingsRow label="Density" hint="Row height in lists.">
+          <Segmented label="Density" options={DENSITIES} value={density} onChange={setDensity} />
         </SettingsRow>
       </SettingsGroup>
+      <SettingsGroup title="Workspace behavior">
+        <SettingsRow label="Keep context visible" hint="Open the details panel with every note. Hide it any time from the note's header.">
+          <Switch aria-label="Keep context visible" checked={keepDetails === "on"} onCheckedChange={(on) => setKeepDetails(on ? "on" : "off")} />
+        </SettingsRow>
+        <SettingsRow label="Open today's note on start" hint="Once per browser session, when Home first loads.">
+          <Switch aria-label="Open today's note on start" checked={openToday === "on"} onCheckedChange={(on) => setOpenToday(on ? "on" : "off")} />
+        </SettingsRow>
+      </SettingsGroup>
+      <p className="-mt-4 font-mono text-xs text-mute">These choices are kept on this device only.</p>
       <SettingsGroup title="Shortcuts">
         <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2.5 px-4 py-3.5">
           {SHORTCUTS.map(([label, keys]) => (

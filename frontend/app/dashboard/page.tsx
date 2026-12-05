@@ -16,6 +16,7 @@ import { listDocuments } from "@/lib/api/documents";
 import { fetchFullGraph } from "@/lib/api/graph";
 import { type AIReadiness, getAIReadiness } from "@/lib/api/health";
 import { listFolders, listNotes, openDailyNote } from "@/lib/api/notes";
+import { usePreference } from "@/lib/devicePreferences";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { greeting, localIsoDate, relativeTime } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils/cn";
@@ -49,6 +50,8 @@ const EMPTY: DashboardData = {
   documentsError: null,
 };
 
+const OPENED_TODAY_KEY = "cognolith-opened-today";
+
 function reason(result: PromiseSettledResult<unknown>, fallback: string): string | null {
   if (result.status === "fulfilled") return null;
   return result.reason instanceof Error ? result.reason.message : fallback;
@@ -66,6 +69,16 @@ function Stat({ label, value, detail, isLoading }: { label: string; value: strin
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [openTodayOnStart] = usePreference("openToday");
+
+  // Once per browser session, so Home stays reachable after the first visit
+  useEffect(() => {
+    if (openTodayOnStart !== "on" || sessionStorage.getItem(OPENED_TODAY_KEY)) return;
+    sessionStorage.setItem(OPENED_TODAY_KEY, "1");
+    openDailyNote(localIsoDate())
+      .then((note) => router.replace(`/dashboard/notes?note=${note.id}`))
+      .catch(() => toast.error("Today's note could not be opened."));
+  }, [openTodayOnStart, router]);
   const { user } = useAuth();
   const [data, setData] = useState<DashboardData>(EMPTY);
   const [isLoading, setIsLoading] = useState(true);

@@ -50,6 +50,7 @@ import {
   extractWikiLinkTitles,
   markdownToPlainText,
 } from "@/lib/markdown";
+import { usePreference } from "@/lib/devicePreferences";
 import { localIsoDate } from "@/lib/utils/dates";
 import type { NoteConflict, NoteDraftUpdate } from "@/store/noteStore";
 import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
@@ -154,7 +155,10 @@ function NotesWorkspace() {
   const [isCreatingNote, setIsCreatingNote] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [listOpen, setListOpen] = useState(true);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [keepDetails] = usePreference("keepDetails");
+  // null until toggled, so the panel follows Settings → Keep context visible
+  const [detailsToggle, setDetailsOpen] = useState<boolean | null>(null);
+  const detailsOpen = detailsToggle ?? keepDetails === "on";
   const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
   // Phones show one pane at a time: the list, or the open note
   const [phoneView, setPhoneView] = useState<"list" | "editor">(requestedNote || wantsNewNote ? "editor" : "list");
@@ -819,7 +823,7 @@ function NotesWorkspace() {
                   className="hidden text-mute wide:inline-flex"
                   aria-label={detailsOpen ? "Hide details" : "Show details"}
                   aria-expanded={detailsOpen}
-                  onClick={() => setDetailsOpen((open) => !open)}
+                  onClick={() => setDetailsOpen(!detailsOpen)}
                 >
                   <PanelRight strokeWidth={1.75} aria-hidden="true" />
                 </Button>

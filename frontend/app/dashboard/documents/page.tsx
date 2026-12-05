@@ -292,6 +292,7 @@ export default function DocumentsPage() {
                       href={`/dashboard/documents/${document.id}`}
                       onClick={(event) => openDocument(event, document)}
                       aria-current={isSelected ? "true" : undefined}
+                      data-list-row="fixed"
                       className={cn(row, "h-11 hover:bg-subtle", isSelected && "wide:bg-subtle")}
                     >
                       <span className="flex min-w-0 items-center gap-2.5 font-medium">

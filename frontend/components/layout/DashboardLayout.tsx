@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/layout/Sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
+import { usePreference } from "@/lib/devicePreferences";
 import { useAuthStore } from "@/store/authStore";
 
 interface DashboardLayoutProps {
@@ -40,6 +41,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const router = useRouter();
   const { isAuthenticated, hasHydrated } = useAuthStore();
   const isSidebarExpanded = useSyncExternalStore(subscribeToSidebar, getSidebarSnapshot, () => true);
+  const [editorSize] = usePreference("editorSize");
+  const [density] = usePreference("density");
+
+  // globals.css turns these into the editor's text size and list row height
+  useEffect(() => {
+    document.documentElement.dataset.editorSize = editorSize;
+    document.documentElement.dataset.density = density;
+  }, [editorSize, density]);
 
   const setSidebarExpanded = useCallback((expanded: boolean) => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(expanded));

@@ -301,6 +301,7 @@ export function NoteListPane(props: NoteListPaneProps) {
                 type="button"
                 aria-current={active ? "true" : undefined}
                 onClick={() => props.onSelectNote(note)}
+                data-list-row
                 className={cn("flex w-full flex-col gap-0.5 rounded-md px-3 py-2.5 text-left hover:bg-subtle", active && "bg-subtle")}
               >
                 <span className="flex gap-2">

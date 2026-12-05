@@ -59,11 +59,11 @@ const livePreview = ViewPlugin.fromClass(class {
 }, { decorations: (value) => value.decorations });
 
 const theme = EditorView.theme({
-  "&": { minHeight: "50dvh", backgroundColor: "transparent", color: "var(--foreground)", fontFamily: "inherit", fontSize: "15px" },
+  "&": { minHeight: "50dvh", backgroundColor: "transparent", color: "var(--foreground)", fontFamily: "inherit", fontSize: "var(--editor-size)" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { overflow: "visible", fontFamily: "inherit" },
   ".cm-content": { minHeight: "50dvh", padding: "4px 0 48px", caretColor: "var(--sage)" },
-  ".cm-line": { padding: "0", lineHeight: "26px" },
+  ".cm-line": { padding: "0", lineHeight: "var(--editor-leading)" },
   ".cm-gutters": { display: "none" },
   ".cm-cursor": { borderLeftColor: "var(--sage)", borderLeftWidth: "2px" },
   ".cm-placeholder": { color: "var(--mute)" },
