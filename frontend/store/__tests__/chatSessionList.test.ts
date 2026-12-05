@@ -106,6 +106,8 @@ describe("the chat session list", () => {
 
     expect(editChatMessage).toHaveBeenCalledWith(7, 1, "Hi, reworded", expect.anything());
     expect(useChatStore.getState().selectedSession?.messages.map((item) => item.content)).toEqual(["Hi, reworded", "New answer"]);
+    // The chat list shows the finished reply without a reload
+    expect(useChatStore.getState().sessions.find((item) => item.id === 7)?.last_message?.content).toBe("New answer");
   });
 
   it("keeps a newer retry of an earlier answer when a later question is edited", async () => {

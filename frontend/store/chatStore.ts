@@ -42,7 +42,7 @@ interface ChatState {
 	fetchSessionById: (sessionId: number) => Promise<void>;
 	createSession: (payload?: ChatCreate) => Promise<ChatResponse>;
 	// editOf: the question to replace, together with everything after it
-	sendMessage: (sessionId: number, content: string, editOf?: number) => Promise<ChatMessageResponse>;
+	sendMessage: (sessionId: number, content: string, editOf?: number, noteId?: number) => Promise<ChatMessageResponse>;
 	cancelMessage: (sessionId: number) => Promise<void>;
 	retryMessage: (sessionId: number, messageId: number) => Promise<ChatMessageResponse>;
 	saveSessionAsNote: (sessionId: number, payload?: ConvertChatToNotePayload) => Promise<NoteResponse>;
@@ -179,7 +179,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		}
 	},
 
-	sendMessage: async (sessionId, content, editOf) => {
+	sendMessage: async (sessionId, content, editOf, noteId) => {
 		if (isChatRequestPending(get().pendingMessageRequests, sessionId)) {
 			throw new Error("A message is already being processed for this session.");
 		}
@@ -253,7 +253,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				if (event.type === "completed" || event.type === "cancelled") {
 					finalMessage = event.message;
 					messages = replaceMessage(messages, event.message);
-					return { selectedSession: { ...state.selectedSession, messages }, streamingMessageId: null };
+					// The chat list's preview and order follow the finished reply, not only the open chat
+					const session = { ...state.selectedSession, messages, last_message_at: event.message.created_at };
+					return { selectedSession: session, sessions: upsertSession(state.sessions, session), streamingMessageId: null };
 				}
 				return { selectedSession: { ...state.selectedSession, messages } };
 			});
@@ -262,7 +264,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		try {
 			const options = { signal: controller.signal, onEvent: applyEvent };
 			await (editOf === undefined
-				? streamChatMessage(sessionId, normalizedContent, options)
+				? streamChatMessage(sessionId, normalizedContent, options, noteId)
 				: editChatMessage(sessionId, editOf, normalizedContent, options));
 			if (notStartedError) throw new Error(notStartedError);
 			if (!finalMessage) {
