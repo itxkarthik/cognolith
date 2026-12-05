@@ -249,6 +249,24 @@ async def test_successful_backup_commits_verified_metadata_and_schedule(
 
 
 @pytest.mark.asyncio
+async def test_a_paused_schedule_still_allows_a_manual_backup(
+    session: Session, tmp_path: Path, backup_workspace: tuple[User, GoogleDriveConnection, BackupSchedule]
+) -> None:
+    user, _, schedule = backup_workspace
+    assert user.id is not None
+    schedule.enabled = False
+    session.add(schedule)
+    session.commit()
+    now = datetime(2026, 7, 24, 13, 0, tzinfo=UTC)
+
+    result = await _coordinator(session, tmp_path, now, RecordingStore()).run_backup_for_user(
+        user.id, BackupTrigger.manual
+    )
+
+    assert result.status == BackupStatus.completed
+
+
+@pytest.mark.asyncio
 async def test_backup_uses_configured_interval_and_retention(
     session: Session,
     tmp_path: Path,
