@@ -51,7 +51,7 @@ import { initials, useAccountActions } from "@/components/layout/AccountActions"
 import { openCommandPalette } from "@/components/layout/CommandCenter";
 import { useTextPrompt } from "@/components/ui/text-prompt";
 import { useNoteStore } from "@/store/noteStore";
-import { listNotes } from "@/lib/api/notes";
+import { listAllNotes } from "@/lib/api/notes";
 import { useOpenFolders } from "@/lib/devicePreferences";
 import { cn } from "@/lib/utils";
 import type { NoteFolder, NoteResponse } from "@/types";
@@ -163,12 +163,11 @@ function FolderNav({ pathname }: { pathname: string }) {
   }, [fetchFolders]);
 
   // The notes page's list is filtered, so the tree loads every note itself, again whenever a note is added, renamed, moved or restored.
-  // shortcut: the first 100 notes (the API's page limit); page through them once vaults grow past that.
   const changeKey = storeNotes.map((note) => `${note.id}:${note.title}:${note.folder_id}`).join("|");
   useEffect(() => {
     let active = true;
-    listNotes({ skip: 0, limit: 100 })
-      .then((response) => active && setAllNotes(response.data ?? []))
+    listAllNotes()
+      .then((notes) => active && setAllNotes(notes))
       .catch(() => undefined);
     return () => {
       active = false;

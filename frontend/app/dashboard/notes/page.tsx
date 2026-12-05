@@ -33,7 +33,7 @@ import {
   updateDailyNoteSettings,
   exportNotesMarkdown,
   importNotesMarkdown,
-  listNotes,
+  listAllNotes,
   mergeTag,
   saveNoteVersion,
   updateFolder,
@@ -206,13 +206,7 @@ function NotesWorkspace() {
   const refreshVaultNotes = useCallback(async () => {
     setIsVaultLoading(true);
     try {
-      const response = await listNotes({
-        search: filters.search || undefined,
-        tag_id: filters.tagId ?? undefined,
-        skip: 0,
-        limit: 100,
-      });
-      setFetchedVaultNotes(response.data ?? []);
+      setFetchedVaultNotes(await listAllNotes({ search: filters.search || undefined, tag_id: filters.tagId ?? undefined }));
     } finally {
       setIsVaultLoading(false);
     }
