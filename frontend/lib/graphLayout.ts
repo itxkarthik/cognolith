@@ -15,6 +15,8 @@ interface Body extends SimulationNodeDatum {
  * picture on every visit. The pull to the middle keeps unlinked nodes close instead of drifting off.
  */
 export function layoutGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Map<string, { x: number; y: number }> {
+  // About 0.25 s of work at most: past 200 nodes, fewer steps, and the layout cools in that many instead of 300
+  const ticks = Math.max(40, Math.min(300, Math.ceil(60000 / Math.max(1, nodes.length))));
   const bodies: Body[] = nodes.map((node) => ({ key: node.key, width: pillWidth(node.label) }));
   const links = edges.map((edge) => ({ source: edge.source, target: edge.target }));
   forceSimulation(bodies)
@@ -24,7 +26,8 @@ export function layoutGraph(nodes: CanvasNode[], edges: CanvasEdge[]): Map<strin
     .force("x", forceX(0).strength(0.07))
     .force("y", forceY(0).strength(0.1))
     .force("center", forceCenter(0, 0))
+    .alphaDecay(1 - Math.pow(0.001, 1 / ticks))
     .stop()
-    .tick(300);
+    .tick(ticks);
   return new Map(bodies.map((body) => [body.key, { x: body.x ?? 0, y: body.y ?? 0 }]));
 }

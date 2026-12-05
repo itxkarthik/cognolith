@@ -31,4 +31,17 @@ describe("layoutGraph", () => {
     const alone = at.get("note:4")!;
     expect(Math.hypot(alone.x, alone.y)).toBeLessThan(400);
   });
+
+  it("lays out a big vault without overlapping pills, on a smaller step budget", () => {
+    const many = Array.from({ length: 1000 }, (_, i) => node(`note:${i}`, `Note number ${i}`));
+    const links = many.map((item, i): CanvasEdge => ({ key: `e${i}`, source: item.key, target: many[(i * 7 + 3) % many.length].key, kind: "related" }));
+    const points = [...layoutGraph(many, links).values()];
+    let overlapping = 0;
+    for (let a = 0; a < points.length; a++) {
+      for (let b = a + 1; b < points.length; b++) {
+        if (Math.abs(points[a].x - points[b].x) < 60 && Math.abs(points[a].y - points[b].y) < 20) overlapping += 1;
+      }
+    }
+    expect(overlapping).toBe(0);
+  });
 });
