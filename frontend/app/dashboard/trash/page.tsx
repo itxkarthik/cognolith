@@ -9,7 +9,7 @@ import { PageHeader, PagePanel } from "@/components/layout/PagePanel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deleteForever, getTrash, restoreFromTrash, type TrashKind } from "@/lib/api/trash";
+import { brokenLinksWarning, deleteForever, getTrash, restoreFromTrash, type TrashKind } from "@/lib/api/trash";
 import { relativeTime } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils/cn";
 import type { TrashItem, TrashResponse } from "@/types";
@@ -119,6 +119,11 @@ export default function TrashPage() {
                   ) : null}
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate font-medium">{item.title || "Untitled"}</span>
+                    {kind === "notes" ? (
+                      <span className="truncate text-mute">
+                        {item.folder ?? "No folder"} · {item.word_count ? `${item.word_count} ${item.word_count === 1 ? "word" : "words"}` : "empty"}
+                      </span>
+                    ) : null}
                     {item.restorable ? null : <span className="text-mute">The file is gone, so it can only be deleted.</span>}
                     <span className="font-mono text-xs text-mute md:hidden">
                       deleted {item.deleted_at ? relativeTime(item.deleted_at) : "?"} · {left ?? "?"}d left
@@ -196,20 +201,38 @@ export default function TrashPage() {
             <>
               <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
                 <h2 className="flex-1 truncate text-[13.5px] font-semibold">{selected.item.title || "Untitled"}</h2>
-                <span className="font-mono text-[11px] text-mute">{selected.kind === "notes" ? "note" : "document"}</span>
+                <span className="font-mono text-[11px] text-mute">{selected.kind === "notes" ? "read-only" : "document"}</span>
               </div>
+              {selected.item.preview ? (
+                <p className="line-clamp-[12] whitespace-pre-line border-b border-border px-4 py-4 text-[14px] leading-[23px] text-mute">{selected.item.preview}</p>
+              ) : null}
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b border-border px-4 py-3.5 [&_dd]:text-right [&_dd]:font-mono [&_dt]:text-mute">
+                {selected.kind === "notes" ? (
+                  <>
+                    <dt>Was in</dt>
+                    <dd className="font-sans!">{selected.item.folder ?? "No folder"}</dd>
+                  </>
+                ) : null}
                 <dt>Deleted</dt>
                 <dd>{formatDay(selected.item.deleted_at, true)}</dd>
                 <dt>Removed on</dt>
                 <dd>{formatDay(selected.item.purge_at)}</dd>
-                <dt>Can restore</dt>
-                <dd>{selected.item.restorable ? "yes" : "no, the file is gone"}</dd>
+                {selected.kind === "notes" ? (
+                  <>
+                    <dt>Linked from</dt>
+                    <dd className="font-sans!">{selected.item.linked_from?.length ? selected.item.linked_from.join(", ") : "No other notes"}</dd>
+                  </>
+                ) : (
+                  <>
+                    <dt>Can restore</dt>
+                    <dd>{selected.item.restorable ? "yes" : "no, the file is gone"}</dd>
+                  </>
+                )}
               </dl>
               <div className="flex-1" />
               <div className="flex gap-2 border-t border-border px-4 py-3.5">
                 <Button size="sm" disabled={busy || !selected.item.restorable} onClick={() => restore([selected])}>
-                  Restore
+                  {selected.item.folder ? `Restore to ${selected.item.folder}` : "Restore"}
                 </Button>
                 <Button variant="ghost" size="sm" className={dangerButton} disabled={busy} onClick={() => setConfirming([selected])}>
                   Delete forever
@@ -228,7 +251,7 @@ export default function TrashPage() {
             <DialogTitle>
               {confirming?.length === 1 ? `Delete "${confirming[0].item.title || "Untitled"}" forever?` : `Delete all ${confirming?.length ?? 0} items forever?`}
             </DialogTitle>
-            <DialogDescription>Links to {confirming?.length === 1 ? "it" : "them"} from other notes will break. This can&apos;t be undone.</DialogDescription>
+            <DialogDescription>{brokenLinksWarning(confirming ?? [])} This can&apos;t be undone.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(null)}>

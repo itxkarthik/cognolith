@@ -194,6 +194,11 @@ export interface TrashItem {
 	deleted_at: string | null;
 	purge_at: string | null;
 	restorable: boolean;
+	// Notes only
+	folder?: string | null;
+	preview?: string | null;
+	word_count?: number | null;
+	linked_from?: string[];
 }
 
 export interface TrashResponse {

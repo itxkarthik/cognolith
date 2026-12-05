@@ -9,7 +9,7 @@ from app import crud
 from app.core.config import settings
 from app.main import app
 from app.models.document import Document, DocumentStatus
-from app.models.note import Notes
+from app.models.note import NoteFolders, NoteLinks, Notes
 from app.models.user import User, UserCreate
 from app.services.maintenance_scheduler import MaintenanceScheduler
 from app.services.trash_service import purge_expired_trash
@@ -214,3 +214,24 @@ def test_the_maintenance_job_purges_the_trash(owner: TestClient, session: Sessio
 
     session.expire_all()
     assert session.get(Notes, note_id) is None
+
+
+def test_a_trashed_note_shows_its_folder_text_and_the_live_notes_linking_to_it(owner: TestClient, session: Session) -> None:
+    user = session.exec(select(User).where(User.email == "trash@example.com")).one()
+    folder = NoteFolders(user_id=user.id, name="Travel")
+    session.add(folder)
+    session.commit()
+    target = _note(owner, "Old packing ideas")
+    live, trashed = _note(owner, "Trip plans"), _note(owner, "Scratch")
+    owner.patch(f"{API}/notes/{target}", json={"folder_id": folder.id, "content": "Pack light for Lisbon."}).raise_for_status()
+    for source in (live, trashed):
+        session.add(NoteLinks(source_note_id=source, target_note_id=target))
+    session.commit()
+    owner.delete(f"{API}/notes/{target}").raise_for_status()
+    owner.delete(f"{API}/notes/{trashed}").raise_for_status()
+
+    item = next(n for n in _trash(owner)["notes"] if n["id"] == target)
+    assert item["folder"] == "Travel"
+    assert item["preview"] == "Pack light for Lisbon."
+    assert item["word_count"] == 4
+    assert item["linked_from"] == ["Trip plans"]  # the trashed linker is left out
