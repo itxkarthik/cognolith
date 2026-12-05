@@ -113,8 +113,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
 	uploadDocumentFile: async (payload) => {
 		set({ isUploading: true, error: null });
+		const epoch = accountEpoch;
 		try {
 			const document = await uploadDocument(payload);
+			if (epoch !== accountEpoch) return document;
 			set((state) => ({
 				documents: [document, ...state.documents],
 				total: state.total + 1,

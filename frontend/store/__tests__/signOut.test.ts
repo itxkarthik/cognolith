@@ -20,11 +20,12 @@ vi.mock("@/lib/api/chat", () => ({
   listChatSessions: vi.fn(),
 }));
 const listDocuments = vi.fn();
+const uploadDocument = vi.fn();
 vi.mock("@/lib/api/documents", () => ({
   listDocuments: () => listDocuments(),
   getDocumentById: vi.fn(),
   deleteDocument: vi.fn(),
-  uploadDocument: vi.fn(),
+  uploadDocument: () => uploadDocument(),
 }));
 
 const { useAuthStore } = await import("../authStore");
@@ -61,4 +62,18 @@ describe("signing out", () => {
 
     expect(useDocumentStore.getState().documents).toEqual([]);
   });
+
+  it("keeps an upload that finishes after sign-out out of the next account's list", async () => {
+    signIn();
+    let finish!: (value: unknown) => void;
+    uploadDocument.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const uploading = useDocumentStore.getState().uploadDocumentFile({ file: new File(["x"], "big.pdf") } as never);
+
+    useAuthStore.getState().clearAuth();
+    finish({ id: 5, title: "Last account's upload" } as DocumentResponse);
+    await uploading;
+
+    expect([useDocumentStore.getState().documents, useDocumentStore.getState().selectedDocument]).toEqual([[], null]);
+  });
 });
+

@@ -95,5 +95,28 @@ describe("note list fetches", () => {
 
     expect([useNoteStore.getState().notes, useNoteStore.getState().allNotes]).toEqual([[], []]);
   });
+
+  it("show the list's own reply when a newer load overtakes it", async () => {
+    useNoteStore.setState((state) => ({ allNotes: page(9).data, filters: { ...state.filters, search: "", folderId: null, tagId: null } }));
+    let finishList!: (value: ReturnType<typeof page>) => void;
+    let finishNewer!: (value: ReturnType<typeof page>) => void;
+    listNotes
+      .mockClear()
+      .mockReturnValueOnce(new Promise((resolve) => (finishList = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (finishNewer = resolve)));
+
+    const list = useNoteStore.getState().fetchNotes();
+    await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(1));
+    // A note is restored: a newer load starts, and the list's load answers first
+    const newer = useNoteStore.getState().refreshAllNotes();
+    await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(2));
+    finishList(page(1, 2));
+    await list;
+
+    expect(useNoteStore.getState().notes.map((note) => note.id)).toEqual([1, 2]);
+    finishNewer(page(1, 2, 3));
+    await newer;
+    expect(useNoteStore.getState().allNotes.map((note) => note.id)).toEqual([1, 2, 3]);
+  });
 });
 

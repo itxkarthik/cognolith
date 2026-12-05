@@ -140,6 +140,8 @@ const replaceNote = (notes: NoteResponse[], changed: NoteResponse) =>
 // Calls in the same moment share one load; only the newest load may write the list
 let allNotesBatch: Promise<NoteResponse[]> | null = null;
 let latestAllNotesLoad = 0;
+// Bumped on an account change: only then is an overtaken load's reply thrown away
+let notesAccount = 0;
 
 export const useNoteStore = create<NoteState>((set, get) => ({
 	notes: [],
@@ -381,8 +383,10 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		allNotesBatch ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
 			allNotesBatch = null;
 			const load = ++latestAllNotesLoad;
+			const account = notesAccount;
 			const notes = await listAllNotes();
-			if (load !== latestAllNotesLoad) return get().allNotes; // a newer load, or another account, owns the list
+			// A newer load owns the shared list; this reply is still the caller's own, unless the account changed
+			if (load !== latestAllNotesLoad) return account === notesAccount ? notes : [];
 			set({ allNotes: notes });
 			return notes;
 		});
@@ -436,6 +440,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 onAccountChange(() => {
 	allNotesBatch = null;
 	latestAllNotesLoad += 1; // a load still running for the last account is dropped
+	notesAccount += 1;
 	useNoteStore.setState(useNoteStore.getInitialState(), true);
 });
 
