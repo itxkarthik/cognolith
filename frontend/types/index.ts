@@ -220,20 +220,6 @@ export interface NoteList {
 	count: number;
 }
 
-export interface DocumentCreate {
-	title: string;
-	tags?: string[];
-	language?: string;
-}
-
-export interface DocumentUpdate {
-	title?: string;
-	summary?: string | null;
-	tags?: string[];
-	keywords?: string[];
-	language?: string;
-}
-
 // failed: content is stored but not embedded yet; the next search or chat retries it
 export type DocumentEmbeddingStatus = "pending" | "indexed" | "failed";
 
@@ -282,11 +268,6 @@ export type ChatRole = "user" | "assistant" | "system";
 export interface ChatCreate {
 	title?: string | null;
 	description?: string | null;
-}
-
-export interface ChatMessageCreate {
-	content: string;
-	role?: ChatRole;
 }
 
 export interface ChatSourceDocument {
@@ -380,13 +361,6 @@ export interface SearchFilters {
 	folder_id?: number;
 	date_from?: string;
 	date_to?: string;
-}
-
-export interface SearchQuery {
-	query: string;
-	filters?: SearchFilters;
-	page?: number;
-	page_size?: number;
 }
 
 export interface SearchResultItem {

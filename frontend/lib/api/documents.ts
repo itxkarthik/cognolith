@@ -3,7 +3,6 @@ import type {
 	DocumentContentResponse,
 	DocumentList,
 	DocumentResponse,
-	DocumentUpdate,
 	MessageResponse,
 } from "@/types";
 
@@ -85,17 +84,6 @@ export async function regenerateDocumentSummary(
 ): Promise<DocumentResponse> {
 	const response = await apiClient.post<DocumentResponse>(
 		`/documents/${id}/summary`
-	);
-	return response.data;
-}
-
-export async function updateDocument(
-	id: number,
-	payload: DocumentUpdate
-): Promise<DocumentResponse> {
-	const response = await apiClient.patch<DocumentResponse>(
-		`/documents/${id}`,
-		payload
 	);
 	return response.data;
 }

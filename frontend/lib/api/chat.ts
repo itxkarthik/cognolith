@@ -1,8 +1,6 @@
 import { apiClient } from "@/lib/api/client";
 import type {
 	ChatCreate,
-	ChatMessageCreate,
-	ChatMessageResponse,
 	ChatResponse,
 	ChatSessionList,
 	NoteResponse,
@@ -54,17 +52,6 @@ export async function deleteChatSession(sessionId: number): Promise<void> {
 
 export async function exportChatMarkdown(sessionId: number): Promise<Blob> {
 	const response = await apiClient.get<Blob>(`/chat/sessions/${sessionId}/export`, { responseType: "blob" });
-	return response.data;
-}
-
-export async function sendChatMessage(
-	sessionId: number,
-	payload: ChatMessageCreate
-): Promise<ChatMessageResponse> {
-	const response = await apiClient.post<ChatMessageResponse>(
-		`/chat/sessions/${sessionId}/messages`,
-		payload
-	);
 	return response.data;
 }
 

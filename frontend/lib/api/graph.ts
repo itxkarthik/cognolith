@@ -56,9 +56,3 @@ export async function createNoteLink(
   await apiClient.post(`/notes/${sourceId}/links/${targetId}?${params}`);
 }
 
-/**
- * Delete a link between two notes
- */
-export async function deleteNoteLink(sourceId: number, targetId: number): Promise<void> {
-  await apiClient.delete(`/notes/${sourceId}/links/${targetId}`);
-}
