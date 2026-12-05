@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  ChevronRight,
   FileText,
+  Files,
   Home,
   LogOut,
   MessageSquare,
@@ -40,13 +42,18 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { initials, useAccountActions } from "@/components/layout/AccountActions";
 import { openCommandPalette } from "@/components/layout/CommandCenter";
 import { useTextPrompt } from "@/components/ui/text-prompt";
 import { useNoteStore } from "@/store/noteStore";
-import type { NoteFolder } from "@/types";
+import { listNotes } from "@/lib/api/notes";
+import { cn } from "@/lib/utils";
+import type { NoteFolder, NoteResponse } from "@/types";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -87,37 +94,98 @@ function NavMenu({ items, pathname, label }: { items: NavItem[]; pathname: strin
   );
 }
 
-/** Folders in tree order, each with its depth, so nesting reads as indentation. */
-export function flattenFolders(folders: NoteFolder[]): { folder: NoteFolder; depth: number }[] {
+/** Each folder's subfolders by parent id, A to Z. A folder whose parent is missing sits at the top level. */
+export function folderChildren(folders: NoteFolder[]): Map<number | null, NoteFolder[]> {
+  const ids = new Set(folders.map((folder) => folder.id));
   const children = new Map<number | null, NoteFolder[]>();
-  for (const folder of folders) {
-    const parent = folders.some((other) => other.id === folder.parent_folder_id) ? (folder.parent_folder_id ?? null) : null;
+  for (const folder of [...folders].sort((a, b) => a.name.localeCompare(b.name))) {
+    const parent = folder.parent_folder_id != null && ids.has(folder.parent_folder_id) ? folder.parent_folder_id : null;
     children.set(parent, [...(children.get(parent) ?? []), folder]);
   }
-  const out: { folder: NoteFolder; depth: number }[] = [];
-  const walk = (parent: number | null, depth: number) => {
-    for (const folder of [...(children.get(parent) ?? [])].sort((a, b) => a.name.localeCompare(b.name))) {
-      out.push({ folder, depth });
-      walk(folder.id, depth + 1);
-    }
-  };
-  walk(null, 0);
-  return out;
+  return children;
 }
 
+/** The folder and every folder above it: the branches to open so it shows. */
+export function folderPath(folderId: number | null, folders: NoteFolder[]): Set<number> {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const path = new Set<number>();
+  for (let id = folderId; id !== null && byId.has(id) && !path.has(id); id = byId.get(id)?.parent_folder_id ?? null) {
+    path.add(id);
+  }
+  return path;
+}
+
+/** The sidebar's file tree, like Obsidian's explorer: one open path at a time, notes inside their folders. */
 function FolderNav({ pathname }: { pathname: string }) {
   const router = useRouter();
   const folders = useNoteStore((state) => state.folders);
+  const storeNotes = useNoteStore((state) => state.notes);
+  const selectedNote = useNoteStore((state) => state.selectedNote);
   const activeFolderId = useNoteStore((state) => state.filters.folderId);
   const fetchFolders = useNoteStore((state) => state.fetchFolders);
   const createFolder = useNoteStore((state) => state.createFolder);
+  const setFolderFilter = useNoteStore((state) => state.setFolderFilter);
+  const setSelectedNote = useNoteStore((state) => state.setSelectedNote);
   const { ask, dialog } = useTextPrompt();
-  const rows = useMemo(() => flattenFolders(folders), [folders]);
   const onNotes = isActiveRoute(pathname, "/dashboard/notes");
+  const [allNotes, setAllNotes] = useState<NoteResponse[]>([]);
+  const children = useMemo(() => folderChildren(folders), [folders]);
+  const notesIn = useMemo(() => {
+    const ids = new Set(folders.map((folder) => folder.id));
+    const byFolder = new Map<number | null, NoteResponse[]>();
+    for (const note of [...allNotes].sort((a, b) => (a.title || "Untitled").localeCompare(b.title || "Untitled"))) {
+      const folderId = note.folder_id != null && ids.has(note.folder_id) ? note.folder_id : null;
+      byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), note]);
+    }
+    return byFolder;
+  }, [allNotes, folders]);
+
+  // Opening a note reveals it: its folder path opens and every other branch closes
+  const revealKey = `${selectedNote?.folder_id ?? null}:${folders.length}`;
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  if (revealKey !== revealed) {
+    setRevealed(revealKey);
+    setExpanded(folderPath(selectedNote?.folder_id ?? null, folders));
+  }
 
   useEffect(() => {
     void fetchFolders();
   }, [fetchFolders]);
+
+  // The notes page's list is filtered, so the tree loads every note itself, again whenever a note is added, renamed or moved.
+  // shortcut: the first 100 notes (the API's page limit); page through them once vaults grow past that.
+  const changeKey = storeNotes.map((note) => `${note.id}:${note.title}:${note.folder_id}`).join("|");
+  useEffect(() => {
+    let active = true;
+    listNotes({ skip: 0, limit: 100 })
+      .then((response) => active && setAllNotes(response.data ?? []))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [changeKey, folders.length]);
+
+  const showFolder = (folderId: number | null) => {
+    setFolderFilter(folderId);
+    if (!onNotes) router.push("/dashboard/notes");
+  };
+
+  const toggleFolder = (folder: NoteFolder) => {
+    if (expanded.has(folder.id)) {
+      // Closing a folder closes everything inside it; a list showing it goes back to all notes
+      setExpanded((prev) => new Set([...prev].filter((id) => !folderPath(id, folders).has(folder.id))));
+      if (activeFolderId === folder.id) showFolder(null);
+    } else {
+      setExpanded(folderPath(folder.id, folders));
+      showFolder(folder.id);
+    }
+  };
+
+  const openNote = (note: NoteResponse) => {
+    if (onNotes) setSelectedNote(note);
+    else router.push(`/dashboard/notes?note=${note.id}`);
+  };
 
   const newFolder = async () => {
     const name = await ask({ title: "New folder", label: "Folder name", confirmLabel: "Create" });
@@ -130,6 +198,62 @@ function FolderNav({ pathname }: { pathname: string }) {
     }
   };
 
+  const folderRow = (folder: NoteFolder) => {
+    const open = expanded.has(folder.id);
+    return (
+      <>
+        <ChevronRight aria-hidden="true" className={cn("transition-transform duration-150", open && "rotate-90")} />
+        <span className={cn("truncate", onNotes && activeFolderId === folder.id && "font-medium text-sage")}>{folder.name}</span>
+      </>
+    );
+  };
+
+  // A folder's open contents: subfolders first, then its notes, each level drawn with an indent guide
+  const contents = (folderId: number) => {
+    const subfolders = children.get(folderId) ?? [];
+    const notes = notesIn.get(folderId) ?? [];
+    if (subfolders.length === 0 && notes.length === 0) return <p className="py-1 pl-2 text-[12.5px] text-mute">Empty</p>;
+    return (
+      <SidebarMenuSub className="mr-0 pr-0">
+        {subfolders.map((folder) => (
+          <SidebarMenuSubItem key={`folder:${folder.id}`}>
+            <SidebarMenuSubButton asChild size="sm" className="w-full text-[13px]">
+              <button type="button" aria-expanded={expanded.has(folder.id)} onClick={() => toggleFolder(folder)}>
+                {folderRow(folder)}
+              </button>
+            </SidebarMenuSubButton>
+            {expanded.has(folder.id) ? contents(folder.id) : null}
+          </SidebarMenuSubItem>
+        ))}
+        {notes.map((note) => noteLeaf(note, true))}
+      </SidebarMenuSub>
+    );
+  };
+
+  const noteLeaf = (note: NoteResponse, nested: boolean) => {
+    const active = onNotes && selectedNote?.id === note.id;
+    const label = (active ? selectedNote?.title : note.title) || "Untitled";
+    const body = (
+      <button type="button" aria-current={active ? "page" : undefined} onClick={() => openNote(note)}>
+        <FileText strokeWidth={1.75} aria-hidden="true" className="text-mute" />
+        <span className="truncate">{label}</span>
+      </button>
+    );
+    return nested ? (
+      <SidebarMenuSubItem key={`note:${note.id}`}>
+        <SidebarMenuSubButton asChild isActive={active} size="sm" className="w-full text-[13px]">
+          {body}
+        </SidebarMenuSubButton>
+      </SidebarMenuSubItem>
+    ) : (
+      <SidebarMenuItem key={`note:${note.id}`}>
+        <SidebarMenuButton asChild isActive={active} size="sm" className="text-[13px]">
+          {body}
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
+
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       {dialog}
@@ -137,28 +261,22 @@ function FolderNav({ pathname }: { pathname: string }) {
       <SidebarGroupAction aria-label="New folder" title="New folder" onClick={() => void newFolder()}>
         <Plus aria-hidden="true" />
       </SidebarGroupAction>
-      <SidebarMenu>
-        {rows.length === 0 ? (
-          <p className="px-2 py-1 text-mute">No folders yet</p>
-        ) : (
-          rows.map(({ folder, depth }) => {
-            const active = onNotes && activeFolderId === folder.id;
-            return (
-              <SidebarMenuItem key={folder.id}>
-                <SidebarMenuButton asChild isActive={active}>
-                  <Link
-                    href={`/dashboard/notes?folder=${folder.id}`}
-                    aria-current={active ? "page" : undefined}
-                    style={{ paddingLeft: `${depth * 12 + 8}px` }}
-                  >
-                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-[2px] ${active ? "bg-sage" : "bg-mute"}`} />
-                    <span className="truncate">{folder.name}</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            );
-          })
-        )}
+      <SidebarMenu aria-label="Folders and notes">
+        <SidebarMenuItem>
+          <SidebarMenuButton size="sm" className="text-[13px]" isActive={onNotes && activeFolderId === null} onClick={() => showFolder(null)}>
+            <Files strokeWidth={1.75} aria-hidden="true" />
+            <span>All notes</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        {(children.get(null) ?? []).map((folder) => (
+          <SidebarMenuItem key={`folder:${folder.id}`}>
+            <SidebarMenuButton size="sm" className="text-[13px]" aria-expanded={expanded.has(folder.id)} onClick={() => toggleFolder(folder)}>
+              {folderRow(folder)}
+            </SidebarMenuButton>
+            {expanded.has(folder.id) ? contents(folder.id) : null}
+          </SidebarMenuItem>
+        ))}
+        {(notesIn.get(null) ?? []).map((note) => noteLeaf(note, false))}
       </SidebarMenu>
     </SidebarGroup>
   );

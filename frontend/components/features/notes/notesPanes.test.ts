@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { backlinkContext } from "@/components/features/notes/NoteDetails";
 import { moveTargets } from "@/components/features/notes/NoteListPane";
-import { flattenFolders } from "@/components/layout/Sidebar";
+import { folderChildren, folderPath } from "@/components/layout/Sidebar";
 import type { NoteFolder } from "@/types";
 
 const folder = (id: number, name: string, parent: number | null = null): NoteFolder => ({
@@ -25,18 +25,27 @@ describe("moveTargets", () => {
   });
 });
 
-describe("flattenFolders", () => {
-  it("lists folders in tree order with their depth", () => {
-    expect(flattenFolders(folders).map(({ folder: item, depth }) => `${depth}:${item.name}`)).toEqual([
-      "0:Daily",
-      "0:Travel",
-      "1:Lisbon",
-      "2:Day trips",
-    ]);
+describe("folderChildren", () => {
+  it("groups subfolders under their parent, A to Z", () => {
+    const children = folderChildren(folders);
+    expect(children.get(null)?.map((item) => item.name)).toEqual(["Daily", "Travel"]);
+    expect(children.get(1)?.map((item) => item.name)).toEqual(["Lisbon"]);
+    expect(children.get(2)?.map((item) => item.name)).toEqual(["Day trips"]);
   });
 
   it("shows a folder whose parent is missing at the top level instead of dropping it", () => {
-    expect(flattenFolders([folder(9, "Orphan", 42)]).map(({ depth }) => depth)).toEqual([0]);
+    expect(folderChildren([folder(9, "Orphan", 42)]).get(null)?.map((item) => item.name)).toEqual(["Orphan"]);
+  });
+});
+
+describe("folderPath", () => {
+  it("returns the folder and every folder above it", () => {
+    expect([...folderPath(3, folders)].sort()).toEqual([1, 2, 3]);
+    expect([...folderPath(null, folders)]).toEqual([]);
+  });
+
+  it("stops at a parent loop instead of hanging", () => {
+    expect([...folderPath(1, [folder(1, "A", 2), folder(2, "B", 1)])].sort()).toEqual([1, 2]);
   });
 });
 
