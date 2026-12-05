@@ -1,14 +1,20 @@
 """ "Ask about this note": the note is always the answer's first source, and only the owner's."""
 
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from app import crud
-from app.ai.rag import RAGContextSource, _with_focus_note
+from app.ai.rag import PreparedRAGResponse, RAGContextSource, _with_focus_note
 from app.core.config import settings
 from app.main import app
+from app.models.chat import ChatGenerationStatus, ChatMessages, ChatRole, ChatSession
 from app.models.note import Notes
 from app.models.user import User, UserCreate
+from app.services import chat_generation
 
 API = settings.API_V1_STR
 PASSWORD = "secure-password"
@@ -88,3 +94,67 @@ def test_asking_about_another_users_note_is_not_found(session: Session) -> None:
     )
 
     assert response.status_code == 404
+
+
+class _QuietModel:
+    def __init__(self, **_: object) -> None:
+        self.usage = type("Usage", (), {"generated_tokens": 1})()
+
+    async def stream_response(self, *, messages: object) -> AsyncIterator[str]:
+        del messages
+        yield "ok"
+
+
+async def _drain(stream: AsyncIterator[str]) -> None:
+    async for _ in stream:
+        pass
+
+
+@pytest.mark.asyncio
+async def test_a_retry_or_an_edit_still_reads_the_note(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _user(session, "retry-focus@example.com")
+    chat = ChatSession(user_id=user.id, title="Trip plans")
+    session.add(chat)
+    session.commit()
+    assert user.id is not None and chat.id is not None
+    focus: list[int | None] = []
+
+    def prepared(**kwargs: Any) -> PreparedRAGResponse:
+        focus.append(kwargs.get("focus_note_id"))
+        return PreparedRAGResponse(
+            messages=[], context_sources=[], context_chunks=[], grounded=False, diagnostics={}
+        )
+
+    monkeypatch.setattr(chat_generation, "LLMService", _QuietModel)
+    monkeypatch.setattr(chat_generation, "_prepare_rag_in_own_session", prepared)
+
+    await _drain(
+        chat_generation.stream_new_reply(
+            user_id=user.id, session_id=chat.id, content="When?", focus_note_id=42
+        )
+    )
+    session.expire_all()
+    question, reply = session.exec(
+        select(ChatMessages)
+        .where(ChatMessages.session_id == chat.id)
+        .order_by(col(ChatMessages.id))
+    ).all()
+    assert question.role == ChatRole.user and reply.id is not None and question.id is not None
+    reply.generation_status = ChatGenerationStatus.failed
+    session.add(reply)
+    session.commit()
+
+    await _drain(
+        chat_generation.stream_retry_reply(
+            user_id=user.id, session_id=chat.id, failed_message_id=reply.id
+        )
+    )
+    await _drain(
+        chat_generation.stream_edited_reply(
+            user_id=user.id, session_id=chat.id, message_id=question.id, content="When, exactly?"
+        )
+    )
+
+    assert focus == [42, 42, 42]
