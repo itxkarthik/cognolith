@@ -48,6 +48,7 @@ const actions = {
   onDisconnect: vi.fn(),
   onRefresh: vi.fn(),
   onRestore: vi.fn(),
+  onScheduleChange: vi.fn(),
 };
 
 describe("GoogleDriveBackupSettingsView", () => {
@@ -62,6 +63,17 @@ describe("GoogleDriveBackupSettingsView", () => {
 
     expect(markup).toContain("Connect Google Drive");
     expect(markup).toContain("Not connected");
+  });
+
+  it("says a paused schedule blocks every backup and hides the next run", () => {
+    const markup = renderToStaticMarkup(
+      <GoogleDriveBackupSettingsView status={{ ...idleStatus, enabled: false }} backups={[]} {...actions} />
+    );
+
+    expect(markup).toContain("Paused. No backups run, including Back up now.");
+    expect(markup).not.toContain("Next backup");
+    const backupButton = markup.match(/<button[^>]*>(?:(?!<\/?button)[^])*Back up now/)?.[0];
+    expect(backupButton).toContain('disabled=""');
   });
 
   it("renders connected metadata and complete snapshot details", () => {

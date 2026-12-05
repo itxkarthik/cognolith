@@ -83,6 +83,10 @@ class RestorePointSummary(BaseModel):
     item_counts: dict[str, int] = Field(default_factory=dict)
 
 
+class BackupScheduleUpdate(BaseModel):
+    enabled: bool
+
+
 class GoogleDriveBackupStatusResponse(BaseModel):
     configured: bool
     enabled: bool

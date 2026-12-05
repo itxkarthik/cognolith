@@ -70,6 +70,12 @@ export async function getGoogleDriveBackupStatus(): Promise<GoogleDriveBackupSta
   return response.data;
 }
 
+/** Pause or resume the daily backup; while paused, Back up now is refused too. */
+export async function setBackupSchedule(enabled: boolean): Promise<{ enabled: boolean }> {
+  const response = await apiClient.put<{ enabled: boolean }>("/users/me/google-drive/schedule", { enabled });
+  return response.data;
+}
+
 export async function disconnectGoogleDrive(): Promise<{ status: string }> {
   const response = await apiClient.delete<{ status: string }>("/users/me/google-drive");
   return response.data;

@@ -25,6 +25,7 @@ import {
   DialogTitle,
   Skeleton,
 } from "@/components/ui/index";
+import { Switch } from "@/components/ui/switch";
 import {
   connectGoogleDrive,
   createWorkspaceBackup,
@@ -34,6 +35,7 @@ import {
   getGoogleDriveBackupStatus,
   listWorkspaceBackups,
   restoreWorkspaceBackup,
+  setBackupSchedule,
   type BackupStatus,
   type GoogleDriveBackupStatus,
   type WorkspaceBackup,
@@ -149,6 +151,7 @@ interface GoogleDriveBackupSettingsViewProps {
   onDisconnect: () => void;
   onRefresh: () => void;
   onRestore: (backup: WorkspaceBackup) => void;
+  onScheduleChange: (enabled: boolean) => void;
 }
 
 export function GoogleDriveBackupSettingsView({
@@ -164,6 +167,7 @@ export function GoogleDriveBackupSettingsView({
   onDisconnect,
   onRefresh,
   onRestore,
+  onScheduleChange,
 }: GoogleDriveBackupSettingsViewProps) {
   const connected = status.connection_status === "connected";
   const attention =
@@ -223,8 +227,16 @@ export function GoogleDriveBackupSettingsView({
             <SettingsRow label="Google account" hint="Keeps five private workspace snapshots in Drive app data.">
               <span className="max-w-full truncate font-mono text-xs text-mute">{status.google_email ?? "Connected account"}</span>
             </SettingsRow>
-            <SettingsRow label="Schedule" hint="Retention: 5 snapshots. Older ones are deleted.">
-              <span className="font-mono text-xs text-mute">Daily backup</span>
+            <SettingsRow
+              label="Daily backup"
+              hint={status.enabled ? "Retention: 5 snapshots. Older ones are deleted." : "Paused. No backups run, including Back up now."}
+            >
+              <Switch
+                aria-label="Daily backup"
+                checked={status.enabled}
+                disabled={locked}
+                onCheckedChange={onScheduleChange}
+              />
             </SettingsRow>
             <SettingsRow
               label="Last successful"
@@ -237,12 +249,13 @@ export function GoogleDriveBackupSettingsView({
                 ) : (
                   <span className="inline-flex items-center gap-1.5">
                     <CalendarClock aria-hidden="true" className="size-3" />
-                    {formatDateTime(status.last_success_at)} · Next backup {formatDateTime(status.next_due_at)}
+                    {formatDateTime(status.last_success_at)}
+                    {status.enabled ? ` · Next backup ${formatDateTime(status.next_due_at)}` : null}
                   </span>
                 )
               }
             >
-              <Button type="button" size="sm" variant="outline" onClick={onBackup} disabled={locked}>
+              <Button type="button" size="sm" variant="outline" onClick={onBackup} disabled={locked || !status.enabled}>
                 <CloudUpload aria-hidden="true" />
                 Back up now
               </Button>
@@ -533,6 +546,21 @@ export function GoogleDriveBackupSettings() {
     }
   };
 
+  const changeSchedule = async (enabled: boolean) => {
+    setIsActionPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await setBackupSchedule(enabled);
+      // Resuming moves the next backup a full interval out, so read it back
+      await loadBackupData();
+    } catch (scheduleError) {
+      setError(safeBackupError(scheduleError));
+    } finally {
+      setIsActionPending(false);
+    }
+  };
+
   const beginRestore = async (backup: WorkspaceBackup) => {
     setIsActionPending(true);
     setError(null);
@@ -590,6 +618,7 @@ export function GoogleDriveBackupSettings() {
           message={message}
           listUnavailable={Boolean(error) && status.connection_status === "connected"}
           onBackup={() => void beginBackup()}
+          onScheduleChange={(enabled) => void changeSchedule(enabled)}
           onConnect={() => void beginConnect()}
           onDeleteBackups={() => setConfirmationKind("delete")}
           onDisconnect={() => setConfirmationKind("disconnect")}
