@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { BrandMark } from "@/components/shared/BrandMark";
 
 /** Sign-in, sign-up, email check and password reset: a narrow column between a quiet header and footer. */
 export default function AuthLayout({ children }: { children: ReactNode }) {
@@ -10,9 +11,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-background px-5 py-5 md:px-8 md:py-6">
       <header className="flex items-center gap-2.5">
-        <span aria-hidden="true" className="grid size-[22px] place-items-center rounded-md bg-sage font-mono text-xs font-semibold text-on-sage">
-          C
-        </span>
+        <BrandMark />
         <span className="flex-1 text-[13.5px] font-semibold">Cognolith</span>
         <Link href={onLogin ? "/auth/register" : "/auth/login"} className="text-mute hover:text-foreground">
           {onLogin ? "Create an account" : "Sign in"}

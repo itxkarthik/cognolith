@@ -55,6 +55,7 @@ import { listNotes } from "@/lib/api/notes";
 import { useOpenFolders } from "@/lib/devicePreferences";
 import { cn } from "@/lib/utils";
 import type { NoteFolder, NoteResponse } from "@/types";
+import { BrandMark } from "@/components/shared/BrandMark";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -341,12 +342,7 @@ export function AppSidebar() {
     <Sidebar collapsible="icon" variant="inset" className="border-r-0">
       <SidebarHeader className="gap-4 pt-3.5">
         <div className="flex items-center gap-2.5 px-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
-          <span
-            aria-hidden="true"
-            className="grid size-[22px] shrink-0 place-items-center rounded-md bg-sage font-mono text-xs font-semibold text-on-sage"
-          >
-            C
-          </span>
+          <BrandMark />
           <span className="flex-1 text-[13.5px] font-semibold group-data-[collapsible=icon]:sr-only">Cognolith</span>
           <SidebarTrigger className="text-mute" aria-label="Toggle sidebar" />
         </div>
