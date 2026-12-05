@@ -16,6 +16,7 @@ import { APIRequestError } from "@/lib/api/client";
 import { createDocumentFromUrl } from "@/lib/api/documents";
 import { relativeTime } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
+import { sameAccount } from "@/store/authStore";
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";
 
@@ -88,13 +89,18 @@ export default function DocumentsPage() {
   };
 
   const uploadFiles = async (files: File[], allowDuplicate = false) => {
+    // A sign-out mid-batch stops the rest, which would otherwise go to whoever signs in next
+    const stillSignedIn = sameAccount();
     for (const file of files) {
+      if (!stillSignedIn()) return;
       try {
         const document = await uploadDocumentFile({ file, allowDuplicate });
+        if (!stillSignedIn()) return;
         setKind("all");
         setSelectedId(document.id);
         toast.success(`Uploaded ${document.file_name}`);
       } catch (caught) {
+        if (!stillSignedIn()) return;
         const duplicate =
           caught instanceof APIRequestError ? caught.details?.find((item) => item.code === "duplicate_document") : undefined;
         if (duplicate && typeof duplicate.value === "number") {

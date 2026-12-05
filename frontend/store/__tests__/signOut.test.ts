@@ -28,7 +28,7 @@ vi.mock("@/lib/api/documents", () => ({
   uploadDocument: () => uploadDocument(),
 }));
 
-const { useAuthStore } = await import("../authStore");
+const { sameAccount, useAuthStore } = await import("../authStore");
 const { useChatStore } = await import("../chatStore");
 const { useDocumentStore } = await import("../documentStore");
 
@@ -74,6 +74,18 @@ describe("signing out", () => {
     await uploading;
 
     expect([useDocumentStore.getState().documents, useDocumentStore.getState().selectedDocument]).toEqual([[], null]);
+  });
+
+  it("tells a running batch that its account is gone", () => {
+    signIn();
+    const stillSignedIn = sameAccount();
+    expect(stillSignedIn()).toBe(true);
+
+    useAuthStore.getState().clearAuth();
+    expect(stillSignedIn()).toBe(false);
+    // Nor does it carry on for the next account
+    useAuthStore.setState({ user: { id: 2 } as never, isAuthenticated: true });
+    expect(stillSignedIn()).toBe(false);
   });
 });
 
