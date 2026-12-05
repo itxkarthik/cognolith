@@ -264,14 +264,18 @@ def prepare_rag_pipeline(
     user_id: int,
     query: str,
     conversation_history: Sequence[dict[str, Any]] | None = None,
+    focus_note_id: int | None = None,
 ) -> PreparedRAGResponse:
-    """Prepare retrieval and prompts without invoking the chat model."""
+    """
+    Prepare retrieval and prompts without invoking the chat model. `focus_note_id` is a
+    note the question was asked about: it is always the first source, whatever it scores.
+    """
     query = query.strip()
     history = [
         {"role": str(item.get("role", "user")), "content": str(item.get("content", ""))}
         for item in (conversation_history or [])[-6:]
     ]
-    if _is_casual_conversation(query):
+    if focus_note_id is None and _is_casual_conversation(query):
         prompt = (
             "You are Cognolith, a friendly, capable knowledge assistant. Respond naturally and "
             "briefly. Do not summarize workspace documents unless asked."
@@ -334,6 +338,10 @@ def prepare_rag_pipeline(
             note_ids=None,
             prior_document_ids=set(retrieval_context.prior_document_ids),
             prior_note_ids=set(retrieval_context.prior_note_ids),
+        )
+    if focus_note_id is not None:
+        sources = _with_focus_note(
+            session=session, user_id=user_id, note_id=focus_note_id, sources=sources
         )
     inventory = (
         _load_workspace_inventory(session=session, user_id=user_id) if needs_inventory else []
@@ -929,6 +937,35 @@ def _context_source_from_ranked(
     )
 
 
+# shortcut: a long focused note is cut to its start; send its best chunks instead if notes grow long
+FOCUS_NOTE_CHARS = 6000
+
+
+def _with_focus_note(
+    *, session: Session, user_id: int, note_id: int, sources: Sequence[RAGContextSource]
+) -> list[RAGContextSource]:
+    """The asked-about note as source 1, then the other matches renumbered after it."""
+    note = session.exec(
+        select(Notes).where(
+            Notes.id == note_id, Notes.user_id == user_id, col(Notes.is_deleted).is_not(True)
+        )
+    ).first()
+    if note is None or note.id is None:
+        return list(sources)
+    focus = RAGContextSource(
+        citation_id=1,
+        source_type="note",
+        source_id=note.id,
+        title=note.title,
+        content=note.content[:FOCUS_NOTE_CHARS],
+        vector_score=None,
+        hybrid_score=None,
+        origin="focus",
+    )
+    others = [s for s in sources if (s.source_type, s.source_id) != ("note", note.id)]
+    return [focus, *(replace(s, citation_id=i) for i, s in enumerate(others, start=2))]
+
+
 def _append_inventory_sources(
     *,
     sources: Sequence[RAGContextSource],
@@ -1168,5 +1205,3 @@ def _load_document_map(*, session: Session, document_ids: list[int]) -> dict[int
         return {}
     documents = session.exec(select(Document).where(col(Document.id).in_(unique_ids))).all()
     return {document.id: document for document in documents if document.id is not None}
-
-

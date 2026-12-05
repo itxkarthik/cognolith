@@ -81,7 +81,8 @@ export function NoteDetails({
     try {
       const session = await createChatSession({ title: `${title || "Untitled"}: ${trimmed}`.slice(0, 80) });
       const prompt = `About my note "${title || "Untitled"}": ${trimmed}`;
-      router.push(`/dashboard/chat/${session.id}?ask=${encodeURIComponent(prompt)}`);
+      // The note's id goes along so the answer always reads this note, however its text scores in search
+      router.push(`/dashboard/chat/${session.id}?ask=${encodeURIComponent(prompt)}&note=${note.id}`);
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : "The chat could not be started.");
       setIsAsking(false);

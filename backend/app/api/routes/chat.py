@@ -39,6 +39,7 @@ from app.services.chat_service import (
     send_message_and_get_response,
     update_chat_session,
 )
+from app.services.note_service import get_note_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -316,10 +317,18 @@ def stream_message_endpoint(
     if current_user.id is None:
         raise ValueError("Authenticated user has no id")
     get_chat_session_by_id(session=session, current_user=current_user, chat_session_id=session_id)
+    if body.note_id is not None:
+        # 404 for a note that isn't the user's, before anything is written
+        get_note_by_id(session=session, current_user=current_user, note_id=body.note_id)
     ensure_no_active_generation(session_id)
     return StreamingResponse(
         _stream_generated_chat_response(
-            stream_new_reply(user_id=current_user.id, session_id=session_id, content=body.content)
+            stream_new_reply(
+                user_id=current_user.id,
+                session_id=session_id,
+                content=body.content,
+                focus_note_id=body.note_id,
+            )
         ),
         media_type="text/event-stream",
         headers=SSE_RESPONSE_HEADERS,

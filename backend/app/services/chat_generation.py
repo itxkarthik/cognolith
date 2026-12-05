@@ -181,7 +181,9 @@ def create_edited_messages(
     # The question and everything shown after it. Not "every later id": a retry of an
     # earlier answer is newer but sits above the edited question, and is kept
     thread = ordered_thread(
-        session.exec(select(ChatMessages).where(col(ChatMessages.session_id) == chat_session.id)).all()
+        session.exec(
+            select(ChatMessages).where(col(ChatMessages.session_id) == chat_session.id)
+        ).all()
     )
     position = next(index for index, message in enumerate(thread) if message.id == message_id)
     session.exec(
@@ -454,7 +456,11 @@ def _start_failed_event(message: str) -> str:
 
 
 def _prepare_rag_in_own_session(
-    *, user_id: int, query: str, conversation_history: list[dict[str, Any]]
+    *,
+    user_id: int,
+    query: str,
+    conversation_history: list[dict[str, Any]],
+    focus_note_id: int | None = None,
 ) -> PreparedRAGResponse:
     """
     Run retrieval in a worker thread with its own DB session. A cancelled stream
@@ -466,13 +472,16 @@ def _prepare_rag_in_own_session(
             user_id=user_id,
             query=query,
             conversation_history=conversation_history,
+            focus_note_id=focus_note_id,
         )
 
 
 BeginReply = Callable[[Session, User, ChatSession], tuple[ChatMessages, ChatMessages, Event]]
 
 
-def stream_new_reply(*, user_id: int, session_id: int, content: str) -> AsyncGenerator[str, None]:
+def stream_new_reply(
+    *, user_id: int, session_id: int, content: str, focus_note_id: int | None = None
+) -> AsyncGenerator[str, None]:
     """Answer a new question; its rows are written once the stream runs."""
 
     def begin(
@@ -482,7 +491,9 @@ def stream_new_reply(*, user_id: int, session_id: int, content: str) -> AsyncGen
             session=session, user=user, chat_session=chat_session, content=content
         )
 
-    return stream_chat_generation(user_id=user_id, session_id=session_id, begin=begin)
+    return stream_chat_generation(
+        user_id=user_id, session_id=session_id, begin=begin, focus_note_id=focus_note_id
+    )
 
 
 def stream_edited_reply(
@@ -670,7 +681,7 @@ def _finish_reply(reply_id: int, *, only_if_streaming: bool, **values: Any) -> d
 
 
 async def stream_chat_generation(
-    *, user_id: int, session_id: int, begin: BeginReply
+    *, user_id: int, session_id: int, begin: BeginReply, focus_note_id: int | None = None
 ) -> AsyncGenerator[str, None]:
     """
     Claim the chat session, write the reply's rows and stream the answer.
@@ -719,6 +730,7 @@ async def stream_chat_generation(
             )
         )
         released = True
+
     try:
         yield started.started_event
         context = await asyncio.to_thread(
@@ -732,6 +744,7 @@ async def stream_chat_generation(
             user_id=user_id,
             query=started.question,
             conversation_history=context.history,
+            focus_note_id=focus_note_id,
         )
         yield encode_sse(
             "retrieval_complete",
@@ -772,9 +785,7 @@ async def stream_chat_generation(
         validation = validate_grounded_answer(draft, valid_citation_ids=valid_ids)
         repair_attempted = prepared.grounded and not validation.is_valid
         if repair_attempted:
-            yield encode_sse(
-                "answer_reset", {"message_id": reply_id, "reason": "grounding_repair"}
-            )
+            yield encode_sse("answer_reset", {"message_id": reply_id, "reason": "grounding_repair"})
             draft = ""
             repair_messages = build_grounding_repair_messages(
                 messages=prepared.messages, draft=original_draft, valid_citation_ids=valid_ids

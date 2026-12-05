@@ -88,8 +88,9 @@ async function postStream(url: string, body: unknown, options: StreamOptions): P
   await parseSSEStream(response, options);
 }
 
-export function streamChatMessage(sessionId: number, content: string, options: StreamOptions): Promise<void> {
-  return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/stream`, { content, role: "user" }, options);
+// `noteId`: the note the question is about, always given to the model as a source
+export function streamChatMessage(sessionId: number, content: string, options: StreamOptions, noteId?: number): Promise<void> {
+  return postStream(`${apiConfig.streamBaseUrl}/chat/sessions/${sessionId}/messages/stream`, { content, role: "user", note_id: noteId }, options);
 }
 
 // Replaces the question and every message after it

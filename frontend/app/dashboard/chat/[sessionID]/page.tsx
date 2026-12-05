@@ -91,12 +91,14 @@ export default function ChatSessionPage() {
 
   // A question asked from the dashboard arrives as ?ask=; send it once, then drop it so a refresh can't resend it
   const pendingAsk = searchParams.get("ask")?.trim();
+  // Set when it was asked from a note ("Ask about this note")
+  const askedNote = Number(searchParams.get("note")) || undefined;
   useEffect(() => {
     if (!pendingAsk || askedRef.current || !activeSession || isSendingMessage) return;
     askedRef.current = true;
     router.replace(`/dashboard/chat/${sessionId}`);
-    void sendMessage(sessionId, pendingAsk);
-  }, [activeSession, isSendingMessage, pendingAsk, router, sendMessage, sessionId]);
+    void sendMessage(sessionId, pendingAsk, undefined, askedNote);
+  }, [activeSession, askedNote, isSendingMessage, pendingAsk, router, sendMessage, sessionId]);
 
   useEffect(() => {
     void getUserAISettings().then((response) => setModels(response.available_models)).catch(() => setModels([]));

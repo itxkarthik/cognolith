@@ -43,6 +43,8 @@ class ChatSessionUpdate(BaseModel):
 class ChatMessageCreate(BaseModel):
     content: str = Field(min_length=1)
     role: Literal["user", "assistant", "system"] = "user"
+    # A note the question is about ("Ask about this note"): always given to the model
+    note_id: int | None = Field(default=None, gt=0)
 
     @field_validator("content", mode="before")
     @classmethod
