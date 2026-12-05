@@ -59,7 +59,6 @@ next-env.d.ts
 tailwind.config.ts
 docker-compose.yaml
 Details.md
-Design.md
 .agents
 .next
 skills-lock.json
