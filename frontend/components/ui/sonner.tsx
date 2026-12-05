@@ -1,11 +1,29 @@
 "use client"
 
 import { useTheme } from "next-themes"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { useEffect, useRef } from "react"
+import { Toaster as Sonner, toast, useSonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+
+/** Every toast is gone within this long, even while hovered (Sonner pauses its own timer on hover) */
+const MAX_TOAST_MS = 5000
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
+  const { toasts } = useSonner()
+  const timers = useRef(new Set<string | number>())
+
+  useEffect(() => {
+    for (const item of toasts) {
+      // A loading toast waits until it settles into success or error, then gets its 5 seconds
+      if (item.type === "loading" || timers.current.has(item.id)) continue
+      timers.current.add(item.id)
+      setTimeout(() => {
+        toast.dismiss(item.id)
+        timers.current.delete(item.id)
+      }, MAX_TOAST_MS)
+    }
+  }, [toasts])
 
   return (
     <Sonner
