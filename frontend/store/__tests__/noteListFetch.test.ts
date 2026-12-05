@@ -81,5 +81,19 @@ describe("note list fetches", () => {
     const state = useNoteStore.getState();
     expect([state.allNotes, state.notes, state.selectedNote]).toEqual([[], [], null]);
   });
+
+  it("never put a list still loading at sign-out into the next account's notes", async () => {
+    useAuthStore.setState({ user: { id: 1 } as never, isAuthenticated: true });
+    let answer!: (value: ReturnType<typeof page>) => void;
+    listNotes.mockClear().mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const loading = useNoteStore.getState().fetchNotes();
+    await vi.waitFor(() => expect(listNotes).toHaveBeenCalledTimes(1));
+
+    useAuthStore.getState().clearAuth();
+    answer(page(1, 2));
+    await loading;
+
+    expect([useNoteStore.getState().notes, useNoteStore.getState().allNotes]).toEqual([[], []]);
+  });
 });
 

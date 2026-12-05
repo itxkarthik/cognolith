@@ -276,6 +276,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			if (!finalMessage) throw new Error("The assistant response was not persisted.");
 			return finalMessage;
 		} catch (error) {
+			// Stopped by a sign-out: the chat is gone from the store, so the next account gets no error from it
+			if (controller.signal.aborted && get().selectedSession?.id !== sessionId) throw error;
 			if (controller.signal.aborted) {
 				const stopped = [...(get().selectedSession?.messages ?? [])].reverse().find((item) => item.role === "assistant");
 				if (stopped) return stopped;

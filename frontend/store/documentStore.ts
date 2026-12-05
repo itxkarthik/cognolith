@@ -31,6 +31,9 @@ interface DocumentState {
 	clearError: () => void;
 }
 
+// Bumped on an account change, so a load begun for the last account writes nothing
+let accountEpoch = 0;
+
 export const useDocumentStore = create<DocumentState>((set, get) => ({
 	documents: [],
 	total: 0,
@@ -52,15 +55,18 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 		};
 
 		set({ isLoading: true, error: null, lastQuery: resolvedQuery });
+		const epoch = accountEpoch;
 
 		try {
 			const response = await listDocuments(resolvedQuery);
+			if (epoch !== accountEpoch) return;
 			set({
 				documents: response.data ?? [],
 				total: response.count ?? 0,
 				isLoading: false,
 			});
 		} catch (error) {
+			if (epoch !== accountEpoch) return;
 			set({
 				isLoading: false,
 				error:
@@ -73,10 +79,13 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
 	fetchDocumentById: async (id) => {
 		set({ isLoading: true, error: null });
+		const epoch = accountEpoch;
 		try {
 			const document = await getDocumentById(id);
+			if (epoch !== accountEpoch) return;
 			set({ selectedDocument: document, isLoading: false });
 		} catch (error) {
+			if (epoch !== accountEpoch) return;
 			set({
 				isLoading: false,
 				error:
@@ -157,4 +166,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 	},
 }));
 
-onAccountChange(() => useDocumentStore.setState(useDocumentStore.getInitialState(), true));
+onAccountChange(() => {
+	accountEpoch += 1;
+	useDocumentStore.setState(useDocumentStore.getInitialState(), true);
+});

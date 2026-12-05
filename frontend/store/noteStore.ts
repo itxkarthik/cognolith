@@ -382,7 +382,8 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			allNotesBatch = null;
 			const load = ++latestAllNotesLoad;
 			const notes = await listAllNotes();
-			if (load === latestAllNotesLoad) set({ allNotes: notes });
+			if (load !== latestAllNotesLoad) return get().allNotes; // a newer load, or another account, owns the list
+			set({ allNotes: notes });
 			return notes;
 		});
 		return allNotesBatch;
