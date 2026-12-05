@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ChevronRight,
@@ -52,6 +52,7 @@ import { openCommandPalette } from "@/components/layout/CommandCenter";
 import { useTextPrompt } from "@/components/ui/text-prompt";
 import { useNoteStore } from "@/store/noteStore";
 import { listNotes } from "@/lib/api/notes";
+import { useOpenFolders } from "@/lib/devicePreferences";
 import { cn } from "@/lib/utils";
 import type { NoteFolder, NoteResponse } from "@/types";
 
@@ -140,14 +141,20 @@ function FolderNav({ pathname }: { pathname: string }) {
     return byFolder;
   }, [allNotes, folders]);
 
-  // Opening a note reveals it: its folder path opens and every other branch closes
-  const revealKey = `${selectedNote?.folder_id ?? null}:${folders.length}`;
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  if (revealKey !== revealed) {
-    setRevealed(revealKey);
-    setExpanded(folderPath(selectedNote?.folder_id ?? null, folders));
-  }
+  const [expanded, setExpanded] = useOpenFolders();
+
+  // Opening a note reveals it: its folder path opens and every other branch closes. The note the page picks
+  // on load (no note before it) is skipped, so the folders left open before a refresh stay open.
+  const selectedId = selectedNote?.id ?? null;
+  const selectedFolderId = selectedNote?.folder_id ?? null;
+  const previousSelectedId = useRef<number | null>(null);
+  useEffect(() => {
+    const previous = previousSelectedId.current;
+    previousSelectedId.current = selectedId;
+    if (previous === selectedId || previous === null || selectedId === null || folders.length === 0) return;
+    const path = folderPath(selectedFolderId, folders);
+    if ([...path].some((id) => !expanded.has(id))) setExpanded(path);
+  }, [expanded, folders, selectedFolderId, selectedId, setExpanded]);
 
   useEffect(() => {
     void fetchFolders();
@@ -174,7 +181,7 @@ function FolderNav({ pathname }: { pathname: string }) {
   const toggleFolder = (folder: NoteFolder) => {
     if (expanded.has(folder.id)) {
       // Closing a folder closes everything inside it; a list showing it goes back to all notes
-      setExpanded((prev) => new Set([...prev].filter((id) => !folderPath(id, folders).has(folder.id))));
+      setExpanded(new Set([...expanded].filter((id) => !folderPath(id, folders).has(folder.id))));
       if (activeFolderId === folder.id) showFolder(null);
     } else {
       setExpanded(folderPath(folder.id, folders));

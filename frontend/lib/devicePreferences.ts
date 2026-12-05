@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 /** Appearance choices kept on this device only, like the sidebar's open state. */
 export const PREFERENCES = {
@@ -45,4 +45,26 @@ export function usePreference<N extends PreferenceName>(name: N): [PreferenceVal
     [key]
   );
   return [value, setValue];
+}
+
+const OPEN_FOLDERS_KEY = "cognolith-open-folders";
+
+/** Folder ids stored as "3,7": anything that isn't a positive whole number is dropped. */
+export function parseOpenFolders(stored: string | null): Set<number> {
+  return new Set((stored ?? "").split(",").map(Number).filter((id) => Number.isInteger(id) && id > 0));
+}
+
+/** The sidebar tree's open folders, kept on this device so they survive a refresh. */
+export function useOpenFolders(): [Set<number>, (next: Set<number>) => void] {
+  const stored = useSyncExternalStore(
+    subscribe,
+    () => window.localStorage.getItem(OPEN_FOLDERS_KEY) ?? "",
+    () => ""
+  );
+  const open = useMemo(() => parseOpenFolders(stored), [stored]);
+  const setOpen = useCallback((next: Set<number>) => {
+    window.localStorage.setItem(OPEN_FOLDERS_KEY, [...next].join(","));
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  }, []);
+  return [open, setOpen];
 }
