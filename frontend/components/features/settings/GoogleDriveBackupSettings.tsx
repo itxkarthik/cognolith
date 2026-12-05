@@ -458,16 +458,13 @@ export function GoogleDriveBackupSettings() {
       authorization_failed: "Google Drive could not be connected. Try again.",
       not_configured: "Google Drive backup is not configured for this installation.",
     };
-    const messageUpdate = window.setTimeout(
-      () => setMessage(callbackMessages[driveResult] ?? "Google Drive connection returned."),
-      0
-    );
+    // Not cancelled on cleanup: the parameter is gone by the effect's second run (React runs it twice in development)
+    window.setTimeout(() => setMessage(callbackMessages[driveResult] ?? "Google Drive connection returned."), 0);
     const url = new URL(window.location.href);
     url.searchParams.delete("drive");
     // Without it the settings page would fall back to Profile and unmount this message
     url.searchParams.set("section", "backup");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    return () => window.clearTimeout(messageUpdate);
   }, []);
 
   useEffect(() => {
