@@ -189,7 +189,10 @@ function FolderNav({ pathname }: { pathname: string }) {
     }
   };
 
+  // A note picked in the tree also sets the list to where it sits: its folder, or all notes for a note at the root
   const openNote = (note: NoteResponse) => {
+    const folderId = note.folder_id != null && folders.some((folder) => folder.id === note.folder_id) ? note.folder_id : null;
+    if (activeFolderId !== folderId) setFolderFilter(folderId);
     if (onNotes) setSelectedNote(note);
     else router.push(`/dashboard/notes?note=${note.id}`);
   };
