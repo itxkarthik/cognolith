@@ -5,8 +5,13 @@ import type { NoteResponse } from "@/types";
 
 const listNotes = vi.fn<(query: ListNotesParams) => Promise<{ data: NoteResponse[]; count: number }>>();
 
+const getNoteById = vi.fn();
+const listFolders = vi.fn();
 vi.mock("@/lib/api/notes", () => ({
   listAllNotes: async (query: ListNotesParams) => (await listNotes(query)).data,
+  getNoteById: (id: number) => getNoteById(id),
+  withQueuedEdits: async (notes: NoteResponse[]) => notes,
+  listFolders: () => listFolders(),
 }));
 
 const { useNoteStore } = await import("../noteStore");
@@ -117,6 +122,23 @@ describe("note list fetches", () => {
     finishNewer(page(1, 2, 3));
     await newer;
     expect(useNoteStore.getState().allNotes.map((note) => note.id)).toEqual([1, 2, 3]);
+  });
+
+  it("never open a note or show folders that were still loading at sign-out", async () => {
+    useAuthStore.setState({ user: { id: 1 } as never, isAuthenticated: true });
+    let sendNote!: (value: NoteResponse) => void;
+    let sendFolders!: (value: unknown) => void;
+    getNoteById.mockReturnValueOnce(new Promise((resolve) => (sendNote = resolve)));
+    listFolders.mockReturnValueOnce(new Promise((resolve) => (sendFolders = resolve)));
+    const opening = useNoteStore.getState().fetchNoteById(4);
+    const folders = useNoteStore.getState().fetchFolders();
+
+    useAuthStore.getState().clearAuth();
+    sendNote({ id: 4, title: "Last account's diary" } as NoteResponse);
+    sendFolders([{ id: 8, name: "Last account's folder" }]);
+    await Promise.all([opening, folders]);
+
+    expect([useNoteStore.getState().selectedNote, useNoteStore.getState().folders]).toEqual([null, []]);
   });
 });
 

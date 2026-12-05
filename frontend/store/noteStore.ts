@@ -30,7 +30,7 @@ import type {
 	NoteUpdate,
 	TagCreate,
 } from "@/types";
-import { onAccountChange, useAuthStore } from "@/store/authStore";
+import { onAccountChange, sameAccount, useAuthStore } from "@/store/authStore";
 
 type NotesViewMode = "grid" | "list";
 
@@ -140,8 +140,6 @@ const replaceNote = (notes: NoteResponse[], changed: NoteResponse) =>
 // Calls in the same moment share one load; only the newest load may write the list
 let allNotesBatch: Promise<NoteResponse[]> | null = null;
 let latestAllNotesLoad = 0;
-// Bumped on an account change: only then is an overtaken load's reply thrown away
-let notesAccount = 0;
 
 export const useNoteStore = create<NoteState>((set, get) => ({
 	notes: [],
@@ -166,12 +164,14 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 
 	fetchNotes: async (params = {}) => {
 		set({ isLoading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const filters = get().filters;
 			const query = buildListQuery(filters, params);
 			// The list has no paging controls, so it holds every match of the filters
 			const { search, folder_id, tag_id } = query;
 			const notes = search || folder_id || tag_id ? await listAllNotes({ search, folder_id, tag_id }) : await get().refreshAllNotes();
+			if (!unchanged()) return;
 			// A reply for filters the reader has since left is dropped; writing its folder back made two fetches flip the list forever
 			if (JSON.stringify(buildListQuery(get().filters, { skip: query.skip, limit: query.limit })) !== JSON.stringify(query)) return;
 
@@ -187,6 +187,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 				};
 			});
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error: error instanceof Error ? error.message : "Failed to fetch notes.",
@@ -196,10 +197,13 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 
 	fetchNoteById: async (id) => {
 		set({ isLoading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const [note] = await withQueuedEdits([await getNoteById(id)]);
+			if (!unchanged()) return;
 			set({ selectedNote: note, isLoading: false });
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error: error instanceof Error ? error.message : "Failed to fetch note.",
@@ -209,8 +213,10 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 
 	createNote: async (payload) => {
 		set({ isSaving: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const note = await createNoteRequest(payload);
+			if (!unchanged()) return note;
 			set((state) => ({
 				notes: [note, ...state.notes],
 				allNotes: [note, ...state.allNotes],
@@ -221,15 +227,17 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			return note;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to create note.";
-			set({ isSaving: false, error: message });
+			if (unchanged()) set({ isSaving: false, error: message });
 			throw new Error(message);
 		}
 	},
 
 	updateNoteById: async (id, payload) => {
 		set({ isSaving: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const updated = await updateNoteRequest(id, payload);
+			if (!unchanged()) return updated;
 			set((state) => ({
 				notes: state.notes.map((note) => (note.id === id ? updated : note)),
 				allNotes: replaceNote(state.allNotes, updated),
@@ -239,7 +247,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			return updated;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to update note.";
-			set({ isSaving: false, error: message });
+			if (unchanged()) set({ isSaving: false, error: message });
 			// Keep the request error: callers tell a conflict (409) from other failures
 			throw error instanceof APIRequestError ? error : new Error(message);
 		}
@@ -340,25 +348,29 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	},
 
 	fetchFolders: async () => {
+		const unchanged = sameAccount();
 		try {
 			const folders = await listFoldersRequest();
-			set({ folders });
+			if (unchanged()) set({ folders });
 		} catch (error) {
-			set({ error: error instanceof Error ? error.message : "Failed to fetch folders." });
+			if (unchanged()) set({ error: error instanceof Error ? error.message : "Failed to fetch folders." });
 		}
 	},
 
 	fetchTags: async () => {
+		const unchanged = sameAccount();
 		try {
 			const tags = await listTagsRequest();
-			set({ tags });
+			if (unchanged()) set({ tags });
 		} catch (error) {
-			set({ error: error instanceof Error ? error.message : "Failed to fetch tags." });
+			if (unchanged()) set({ error: error instanceof Error ? error.message : "Failed to fetch tags." });
 		}
 	},
 
 	createFolder: async (payload) => {
+		const unchanged = sameAccount();
 		const folder = await createFolderRequest(payload);
+		if (!unchanged()) return folder;
 		set((state) => ({
 			folders: [...state.folders, folder].sort((a, b) => a.name.localeCompare(b.name)),
 		}));
@@ -366,7 +378,9 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	},
 
 	createTag: async (payload) => {
+		const unchanged = sameAccount();
 		const tag = await createTagRequest(payload);
+		if (!unchanged()) return tag;
 		set((state) => ({
 			tags: [...state.tags, tag].sort((a, b) => a.name.localeCompare(b.name)),
 		}));
@@ -383,10 +397,11 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		allNotesBatch ??= new Promise<void>((resolve) => setTimeout(resolve, 0)).then(async () => {
 			allNotesBatch = null;
 			const load = ++latestAllNotesLoad;
-			const account = notesAccount;
+			const unchanged = sameAccount();
 			const notes = await listAllNotes();
-			// A newer load owns the shared list; this reply is still the caller's own, unless the account changed
-			if (load !== latestAllNotesLoad) return account === notesAccount ? notes : [];
+			if (!unchanged()) return [];
+			// A newer load owns the shared list; this reply is still the caller's own
+			if (load !== latestAllNotesLoad) return notes;
 			set({ allNotes: notes });
 			return notes;
 		});
@@ -439,8 +454,6 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 
 onAccountChange(() => {
 	allNotesBatch = null;
-	latestAllNotesLoad += 1; // a load still running for the last account is dropped
-	notesAccount += 1;
 	useNoteStore.setState(useNoteStore.getInitialState(), true);
 });
 

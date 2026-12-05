@@ -18,7 +18,7 @@ import type {
 	ChatSessionSummary,
 	NoteResponse,
 } from "@/types";
-import { onAccountChange } from "@/store/authStore";
+import { onAccountChange, sameAccount } from "@/store/authStore";
 import {
 	beginChatRequest,
 	endChatRequest,
@@ -147,14 +147,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	fetchSessionById: async (sessionId) => {
 		set({ isLoading: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const session = await getChatSessionById(sessionId);
+			if (!unchanged()) return;
 			set((state) => ({
 				sessions: upsertSession(state.sessions, session),
 				selectedSession: session,
 				isLoading: false,
 			}));
 		} catch (error) {
+			if (!unchanged()) return;
 			set({
 				isLoading: false,
 				error: error instanceof Error ? error.message : "Failed to load chat session.",
@@ -164,8 +167,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	createSession: async (payload = {}) => {
 		set({ isCreatingSession: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const session = await createChatSession(payload);
+			if (!unchanged()) return session;
 			set((state) => ({
 				sessions: upsertSession(state.sessions, session),
 				total: state.total + 1,
@@ -175,7 +180,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			return session;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to create chat session.";
-			set({ isCreatingSession: false, error: message });
+			if (unchanged()) set({ isCreatingSession: false, error: message });
 			throw new Error(message);
 		}
 	},
@@ -369,13 +374,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
 	saveSessionAsNote: async (sessionId, payload = {}) => {
 		set({ isSavingAsNote: true, error: null });
+		const unchanged = sameAccount();
 		try {
 			const note = await convertChatToNote(sessionId, payload);
-			set({ isSavingAsNote: false });
+			if (unchanged()) set({ isSavingAsNote: false });
 			return note;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Failed to save chat as note.";
-			set({ isSavingAsNote: false, error: message });
+			if (unchanged()) set({ isSavingAsNote: false, error: message });
 			throw new Error(message);
 		}
 	},

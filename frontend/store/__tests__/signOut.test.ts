@@ -13,8 +13,9 @@ vi.mock("@/lib/api/stream", () => ({
   editChatMessage: vi.fn(),
   cancelStreamingMessage: vi.fn(),
 }));
+const getChatSessionById = vi.fn();
 vi.mock("@/lib/api/chat", () => ({
-  getChatSessionById: vi.fn(),
+  getChatSessionById: (id: number) => getChatSessionById(id),
   convertChatToNote: vi.fn(),
   createChatSession: vi.fn(),
   listChatSessions: vi.fn(),
@@ -86,6 +87,19 @@ describe("signing out", () => {
     // Nor does it carry on for the next account
     useAuthStore.setState({ user: { id: 2 } as never, isAuthenticated: true });
     expect(stillSignedIn()).toBe(false);
+  });
+
+  it("never opens a chat that was still loading for the last account", async () => {
+    signIn();
+    let send!: (value: unknown) => void;
+    getChatSessionById.mockReturnValueOnce(new Promise((resolve) => (send = resolve)));
+    const opening = useChatStore.getState().fetchSessionById(3);
+
+    useAuthStore.getState().clearAuth();
+    send({ id: 3, title: "Last account's chat", messages: [{ id: 1, role: "user", content: "private" }] });
+    await opening;
+
+    expect([useChatStore.getState().selectedSession, useChatStore.getState().sessions]).toEqual([null, []]);
   });
 });
 

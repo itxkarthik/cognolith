@@ -42,5 +42,5 @@ export function onAccountChange(reset: () => void): void {
 /** Remembers who is signed in now; the returned check is false once that account signs out or another signs in */
 export function sameAccount(): () => boolean {
 	const id = useAuthStore.getState().user?.id;
-	return () => id !== undefined && useAuthStore.getState().user?.id === id;
+	return () => useAuthStore.getState().user?.id === id;
 }
