@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // The dev-only Next.js badge sits over the sidebar footer
+  devIndicators: false,
   output: "standalone",
   outputFileTracingRoot: path.join(process.cwd(), ".."),
   experimental: {
