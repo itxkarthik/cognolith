@@ -35,20 +35,6 @@ def _keep_best(best: dict[int, tuple[float, str]], entity_id: int, score: float,
         best[entity_id] = (score, text)
 
 
-def _merge_result(
-    results: dict[tuple[str, int], SearchResultItem], candidate: SearchResultItem
-) -> None:
-    key = (candidate.entity_type, candidate.id)
-    existing = results.get(key)
-    if existing is None:
-        results[key] = candidate
-        return
-
-    if (candidate.score or 0) > (existing.score or 0):
-        existing.score = candidate.score
-        existing.snippet = candidate.snippet or existing.snippet
-
-
 def _is_relevant_semantic_score(score: float) -> bool:
     return score >= SEMANTIC_SIMILARITY_THRESHOLD
 

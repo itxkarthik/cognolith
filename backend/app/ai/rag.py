@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -32,24 +32,6 @@ from app.models.note import Notes
 from app.models.user import UserSettings
 from app.utils.sync_async import run_coroutine_sync
 from app.utils.text_processing import create_content_preview
-
-
-@dataclass(slots=True)
-class RAGChunkSource:
-    chunk_id: int
-    document_id: int
-    document_title: str
-    chunk_index: int
-    score: float
-    preview: str
-
-
-@dataclass(slots=True)
-class RAGNoteSource:
-    note_id: int
-    title: str
-    score: float
-    preview: str
 
 
 @dataclass(slots=True)
@@ -508,49 +490,6 @@ def _load_workspace_inventory(*, session: Session, user_id: int) -> list[Workspa
     return entries
 
 
-def _format_workspace_inventory(
-    entries: Sequence[WorkspaceInventoryEntry], *, max_chars: int = 18000
-) -> str:
-    lines = ["[Workspace inventory: use every relevant entry for overview questions]"]
-    for entry in entries:
-        label = "Document" if entry.source_type == "document" else "Note"
-        line = f"- {label} #{entry.source_id}: {entry.title} - {entry.description}"
-        if len("\n".join([*lines, line])) > max_chars:
-            lines.append(
-                "- Additional workspace entries were omitted because the context limit was reached."
-            )
-            break
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def _merge_inventory_sources(
-    *, sources: dict[str, Any], inventory_entries: Sequence[WorkspaceInventoryEntry]
-) -> None:
-    existing_document_ids = {item["document_id"] for item in sources["documents"]}
-    existing_note_ids = {item["note_id"] for item in sources["notes"]}
-
-    for entry in inventory_entries:
-        if entry.source_type == "document" and entry.source_id not in existing_document_ids:
-            sources["documents"].append(
-                {
-                    "document_id": entry.source_id,
-                    "title": entry.title,
-                    "chunk_count": 0,
-                    "max_score": 0.0,
-                }
-            )
-        elif entry.source_type == "note" and entry.source_id not in existing_note_ids:
-            sources["notes"].append(
-                {
-                    "note_id": entry.source_id,
-                    "title": entry.title,
-                    "score": 0.0,
-                    "preview": create_content_preview(entry.description, max_length=200),
-                }
-            )
-
-
 def _repair_exact_terms(answer: str, context_chunks: Sequence[str]) -> str:
     context = "\n".join(context_chunks)
     patterns = (
@@ -579,24 +518,6 @@ def _repair_exact_terms(answer: str, context_chunks: Sequence[str]) -> str:
                 repaired = repaired.replace(candidate, closest)
 
     return repaired
-
-
-def _build_context_chunks(
-    *,
-    chunk_hits: list[VectorSearchResult],
-    note_hits: list[NoteVectorSearchResult],
-    document_map: dict[int, Document],
-) -> list[str]:
-    context_chunks: list[str] = []
-    for hit in chunk_hits:
-        document = document_map.get(hit.document_id)
-        document_title = document.title if document else f"Document {hit.document_id}"
-        context_chunks.append(
-            f"[Document: {document_title} | Chunk #{hit.chunk_index} | score={hit.score:.3f}]\n{hit.content}"
-        )
-    for hit in note_hits:
-        context_chunks.append(f"[Note: {hit.title} | score={hit.score:.3f}]\n{hit.content[:6000]}")
-    return context_chunks
 
 
 def _format_citation_context(sources: Sequence[RAGContextSource]) -> list[str]:
@@ -1249,59 +1170,3 @@ def _load_document_map(*, session: Session, document_ids: list[int]) -> dict[int
     return {document.id: document for document in documents if document.id is not None}
 
 
-def _build_sources_payload(
-    *,
-    chunk_hits: list[VectorSearchResult],
-    note_hits: list[NoteVectorSearchResult],
-    document_map: dict[int, Document],
-) -> dict[str, Any]:
-    chunks: list[RAGChunkSource] = []
-    document_summary: dict[int, dict[str, Any]] = {}
-
-    for hit in chunk_hits:
-        document = document_map.get(hit.document_id)
-        document_title = document.title if document else f"Document {hit.document_id}"
-
-        chunk_source = RAGChunkSource(
-            chunk_id=hit.chunk_id,
-            document_id=hit.document_id,
-            document_title=document_title,
-            chunk_index=hit.chunk_index,
-            score=round(hit.score, 6),
-            preview=create_content_preview(hit.content, max_length=200),
-        )
-        chunks.append(chunk_source)
-
-        summary = document_summary.setdefault(
-            hit.document_id,
-            {
-                "document_id": hit.document_id,
-                "title": document_title,
-                "chunk_count": 0,
-                "max_score": 0.0,
-            },
-        )
-        summary["chunk_count"] += 1
-        summary["max_score"] = max(float(summary["max_score"]), float(hit.score))
-
-    documents = sorted(
-        document_summary.values(),
-        key=lambda item: float(item["max_score"]),
-        reverse=True,
-    )
-
-    return {
-        "documents": documents,
-        "chunks": [asdict(item) for item in chunks],
-        "notes": [
-            asdict(
-                RAGNoteSource(
-                    note_id=hit.note_id,
-                    title=hit.title,
-                    score=round(hit.score, 6),
-                    preview=create_content_preview(hit.content, max_length=200),
-                )
-            )
-            for hit in note_hits
-        ],
-    }

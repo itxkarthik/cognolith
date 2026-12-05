@@ -580,24 +580,6 @@ def _folder_subtree_ids(*, session: Session, user_id: int, root_id: int) -> set[
     return subtree
 
 
-def move_note_to_folder(
-    *, session: Session, current_user: User, note_id: int, folder_id: int | None
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    _lock_folder_tree(session=session, user_id=user_id)
-    _validate_folder_access(session=session, user_id=user_id, folder_id=folder_id)
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.revision = session.exec(
-        select(Notes.revision).where(col(Notes.id) == note.id).with_for_update()
-    ).one()
-    note.folder_id = folder_id
-    note.revision += 1
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
-
-
 def create_tag(*, session: Session, current_user: User, payload: TagCreate) -> NoteTags:
     user_id = _require_persisted_id(current_user.id, "User")
     existing = session.exec(
@@ -710,18 +692,6 @@ def merge_tag(
     return target
 
 
-def assign_tags_to_note(
-    *, session: Session, current_user: User, note_id: int, tag_ids: list[int]
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    _apply_note_tags(session=session, user_id=user_id, note=note, tag_ids=tag_ids)
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
-
-
 def _apply_note_tags(*, session: Session, user_id: int, note: Notes, tag_ids: list[int]) -> None:
     """Set a note's tags without committing."""
     tags = (
@@ -734,34 +704,6 @@ def _apply_note_tags(*, session: Session, user_id: int, note: Notes, tag_ids: li
     if len(tags) != len(set(tag_ids)):
         raise HTTPException(status_code=400, detail="One or more tags are invalid")
     note.tags = list(tags)
-
-
-def remove_tag_from_note(
-    *, session: Session, current_user: User, note_id: int, tag_id: int
-) -> Notes:
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.tags = [tag for tag in note.tags if tag.id != tag_id]
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
-
-
-def sync_note_links(
-    *,
-    session: Session,
-    current_user: User,
-    source_note_id: int,
-    target_note_ids: list[int],
-) -> None:
-    source_note = get_note_by_id(session=session, current_user=current_user, note_id=source_note_id)
-    _apply_note_links(
-        session=session,
-        current_user=current_user,
-        source_note=source_note,
-        target_note_ids=target_note_ids,
-    )
-    session.commit()
 
 
 def _apply_note_links(
@@ -907,19 +849,6 @@ def rebuild_wiki_links(*, session: Session, current_user: User) -> tuple[int, in
         added += note_added
         removed += note_removed
     return added, removed
-
-
-def link_note_to_document(
-    *, session: Session, current_user: User, note_id: int, document_id: int | None
-) -> Notes:
-    user_id = _require_persisted_id(current_user.id, "User")
-    _validate_document_access(session=session, user_id=user_id, document_id=document_id)
-    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
-    note.linked_document_id = document_id
-    session.add(note)
-    session.commit()
-    session.refresh(note)
-    return note
 
 
 def get_note_graph(

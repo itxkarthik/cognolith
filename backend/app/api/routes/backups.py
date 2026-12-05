@@ -231,20 +231,6 @@ async def _trusted_remote_backups(
         await _close_store(store)
 
 
-def _matching_local_backup(
-    session: SessionDep, user_id: int, remote: StoredBackup
-) -> WorkspaceBackup | None:
-    return session.exec(
-        select(WorkspaceBackup).where(
-            WorkspaceBackup.user_id == user_id,
-            WorkspaceBackup.backup_id == remote.metadata.backup_id,
-            WorkspaceBackup.remote_file_id == remote.remote_id,
-            WorkspaceBackup.status == BackupStatus.completed,
-            WorkspaceBackup.operation_kind == BackupOperationKind.snapshot,
-        )
-    ).one_or_none()
-
-
 def _adopt_remote_backups(
     session: SessionDep,
     user_id: int,

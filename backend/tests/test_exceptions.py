@@ -7,14 +7,10 @@ from fastapi.testclient import TestClient
 
 from app.core.exceptions import (
     AppError,
-    AuthenticationError,
-    AuthorizationError,
     ConflictError,
     ErrorCode,
     ErrorDetail,
     ExternalServiceError,
-    RateLimitedError,
-    ResourceNotFoundError,
     StandardErrorResponse,
     ValidationError,
     global_exception_handler,
@@ -88,44 +84,6 @@ class TestValidationError:
         assert exc.details[0].field == "email"
 
 
-class TestAuthenticationError:
-    """Test AuthenticationError class."""
-
-    def test_authentication_exception_defaults(self):
-        exc = AuthenticationError()
-        assert exc.message == "Authentication failed"
-        assert exc.error_code == ErrorCode.AUTHENTICATION_ERROR
-        assert exc.status_code == 401
-
-    def test_authentication_exception_custom_message(self):
-        exc = AuthenticationError("Invalid credentials")
-        assert exc.message == "Invalid credentials"
-
-
-class TestAuthorizationError:
-    """Test AuthorizationError class."""
-
-    def test_authorization_exception_defaults(self):
-        exc = AuthorizationError()
-        assert exc.message == "Insufficient permissions"
-        assert exc.error_code == ErrorCode.AUTHORIZATION_ERROR
-        assert exc.status_code == 403
-
-
-class TestResourceNotFoundError:
-    """Test ResourceNotFoundError class."""
-
-    def test_not_found_exception_defaults(self):
-        exc = ResourceNotFoundError()
-        assert exc.message == "Resource not found"
-        assert exc.error_code == ErrorCode.NOT_FOUND
-        assert exc.status_code == 404
-
-    def test_not_found_exception_custom_message(self):
-        exc = ResourceNotFoundError("Document with ID 123 not found")
-        assert exc.message == "Document with ID 123 not found"
-
-
 class TestConflictError:
     """Test ConflictError class."""
 
@@ -134,16 +92,6 @@ class TestConflictError:
         assert exc.message == "Resource conflict"
         assert exc.error_code == ErrorCode.CONFLICT
         assert exc.status_code == 409
-
-
-class TestRateLimitedError:
-    """Test RateLimitedError class."""
-
-    def test_rate_limited_exception_defaults(self):
-        exc = RateLimitedError()
-        assert exc.message == "Rate limit exceeded"
-        assert exc.error_code == ErrorCode.RATE_LIMITED
-        assert exc.status_code == 429
 
 
 class TestExternalServiceError:
@@ -226,11 +174,11 @@ class TestExceptionHandler:
 
         @test_app.get("/auth-error")
         async def auth_error_endpoint():
-            raise AuthenticationError("Invalid token")
+            raise AppError("Invalid token", error_code=ErrorCode.AUTHENTICATION_ERROR, status_code=401)
 
         @test_app.get("/not-found")
         async def not_found_endpoint():
-            raise ResourceNotFoundError("User not found")
+            raise AppError("User not found", error_code=ErrorCode.NOT_FOUND, status_code=404)
 
         @test_app.get("/generic-error")
         async def generic_error_endpoint():

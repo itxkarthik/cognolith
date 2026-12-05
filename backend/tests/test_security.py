@@ -10,12 +10,9 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.utils.validators import (
-    sanitize_html_content,
     sanitize_plain_text,
-    validate_email,
     validate_no_sql_injection,
     validate_no_xss,
-    validate_url,
 )
 
 client = TestClient(app)
@@ -23,35 +20,6 @@ client = TestClient(app)
 
 class TestInputValidation:
     """Test input validation and sanitization."""
-
-    def test_validate_email_valid(self):
-        """Valid emails should pass."""
-        assert validate_email("user@example.com") == "user@example.com"
-        assert validate_email("test.user+tag@domain.co.uk") == "test.user+tag@domain.co.uk"
-
-    def test_validate_email_invalid(self):
-        """Invalid emails should raise ValueError."""
-        with pytest.raises(ValueError):
-            validate_email("not-an-email")
-
-        with pytest.raises(ValueError):
-            validate_email("@example.com")
-
-        with pytest.raises(ValueError):
-            validate_email("user@")
-
-    def test_validate_url_valid(self):
-        """Valid URLs should pass."""
-        assert validate_url("http://example.com") == "http://example.com"
-        assert validate_url("https://secure.example.com/path") == "https://secure.example.com/path"
-
-    def test_validate_url_invalid(self):
-        """Invalid URLs should raise ValueError."""
-        with pytest.raises(ValueError):
-            validate_url("not a url")
-
-        with pytest.raises(ValueError):
-            validate_url("javascript:alert('xss')")  # Invalid protocol
 
     def test_xss_detection_script_tag(self):
         """XSS attempts with <script> tag should be detected."""
@@ -94,28 +62,6 @@ class TestInputValidation:
         assert result is not None
         assert "<script>" not in result
         assert "&lt;script&gt;" in result
-
-    def test_sanitize_html_content(self):
-        """HTML content should remove dangerous tags."""
-        # Script tags should be removed
-        result = sanitize_html_content("<p>Hello</p><script>alert('xss')</script>")
-        assert result is not None
-        assert "<script>" not in result
-        assert "<p>Hello</p>" in result
-
-        # Event handlers should be removed
-        result = sanitize_html_content("<div onclick='alert(1)'>text</div>")
-        assert result is not None
-        assert "onclick" not in result
-        assert "text" in result
-
-    def test_sanitize_html_iframe_removal(self):
-        """iframes should be removed from HTML content."""
-        result = sanitize_html_content("<p>Content</p><iframe src='evil.com'></iframe>")
-        assert result is not None
-        assert "<iframe" not in result
-        assert "Content" in result
-
 
 class TestNoteValidation:
     """Test validation on Note endpoints."""
@@ -351,16 +297,6 @@ def manual_test_sanitization():
     print(f"Sanitized output: {sanitized}")
     assert "<script>" not in sanitized
     print("✅ PASSED: Script tags escaped\n")
-
-    # Test HTML content sanitization
-    html = "<p>Hello</p><script>alert('xss')</script>"
-    sanitized = sanitize_html_content(html)
-    assert sanitized is not None
-    print(f"HTML input: {html}")
-    print(f"Sanitized output: {sanitized}")
-    assert "<script>" not in sanitized
-    assert "<p>Hello</p>" in sanitized
-    print("✅ PASSED: Dangerous tags removed\n")
 
 
 def manual_test_csrf_token():

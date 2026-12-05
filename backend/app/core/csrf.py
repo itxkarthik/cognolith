@@ -237,22 +237,6 @@ def set_csrf_cookie(response: Response, token: str) -> None:
     )
 
 
-class CSRFTokenResponse:
-    """Response model for CSRF token endpoints."""
-
-    def __init__(self, token: str):
-        self.token = token
-        self.header_name = "X-CSRF-Token"
-        self.cookie_name = "csrf-token"
-
-    def to_dict(self) -> dict:
-        """Convert to dictionary for JSON response."""
-        return {
-            "csrf_token": self.token,
-            "header_name": self.header_name,
-        }
-
-
 async def get_csrf_token(request: Request, response: Response) -> dict:
     """
     Get current CSRF token from request or generate new one.
