@@ -177,7 +177,10 @@ function NotesWorkspace() {
     window.history.replaceState(null, "", "/dashboard/notes");
     const noteId = Number(requestedNote);
     if (!Number.isInteger(noteId) || noteId <= 0) return;
-    queueMicrotask(() => void fetchNoteById(noteId));
+    queueMicrotask(() => {
+      setPhoneView("editor");
+      void fetchNoteById(noteId);
+    });
   }, [fetchNoteById, isLoading, requestedNote]);
 
   // The sidebar's folder links arrive as ?folder=<id>
@@ -207,11 +210,12 @@ function NotesWorkspace() {
   const refreshVaultNotes = useCallback(async () => {
     setIsVaultLoading(true);
     try {
-      setFetchedVaultNotes(await listAllNotes({ search: filters.search || undefined, tag_id: filters.tagId ?? undefined }));
+      // Every note, unfiltered: it feeds the Links and Backlinks panels, which the search box must not hide
+      setFetchedVaultNotes(await listAllNotes());
     } finally {
       setIsVaultLoading(false);
     }
-  }, [filters.search, filters.tagId]);
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => void refreshVaultNotes());
@@ -277,6 +281,7 @@ function NotesWorkspace() {
       });
       setFolderFilter(folderId);
       setSelectedNote(created);
+      setPhoneView("editor");
       await refreshVaultNotes();
     } finally {
       setIsCreatingNote(false);
@@ -545,7 +550,9 @@ function NotesWorkspace() {
       await organize(async () => {
         noteId = (await make()).id;
       }, fallback);
-      if (noteId !== undefined) await fetchNoteById(noteId);
+      if (noteId === undefined) return;
+      setPhoneView("editor");
+      await fetchNoteById(noteId);
     },
     [fetchNoteById, organize]
   );

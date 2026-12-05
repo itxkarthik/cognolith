@@ -14,7 +14,7 @@ import {
 	deleteNote as deleteNoteRequest,
 	getNoteById,
 	listFolders as listFoldersRequest,
-	listNotes,
+	listAllNotes,
 	listTags as listTagsRequest,
 	restoreNoteVersion as restoreNoteVersionRequest,
 	updateNote as updateNoteRequest,
@@ -160,22 +160,19 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		try {
 			const filters = get().filters;
 			const query = buildListQuery(filters, params);
-			const response = await listNotes(query);
+			// The list has no paging controls, so it holds every match of the filters
+			const { search, folder_id, tag_id } = query;
+			const notes = await listAllNotes({ search, folder_id, tag_id });
 			// A reply for filters the reader has since left is dropped; writing its folder back made two fetches flip the list forever
 			if (JSON.stringify(buildListQuery(get().filters, { skip: query.skip, limit: query.limit })) !== JSON.stringify(query)) return;
 
 			set((state) => {
-				const selectedNoteStillExists = state.selectedNote
-					? response.data.some((note) => note.id === state.selectedNote?.id)
-					: false;
+				const selectedNote = notes.find((note) => note.id === state.selectedNote?.id) ?? null;
 
 				return {
-					notes: response.data ?? [],
-					total: response.count ?? 0,
-					selectedNote:
-						selectedNoteStillExists && state.selectedNote
-							? response.data.find((note) => note.id === state.selectedNote?.id) ?? null
-							: null,
+					notes,
+					total: notes.length,
+					selectedNote,
 					isLoading: false,
 					filters: { ...state.filters, skip: query.skip ?? 0, limit: query.limit ?? 24 },
 				};

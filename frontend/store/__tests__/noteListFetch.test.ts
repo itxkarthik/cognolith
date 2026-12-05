@@ -5,7 +5,9 @@ import type { NoteResponse } from "@/types";
 
 const listNotes = vi.fn<(query: ListNotesParams) => Promise<{ data: NoteResponse[]; count: number }>>();
 
-vi.mock("@/lib/api/notes", () => ({ listNotes: (query: ListNotesParams) => listNotes(query) }));
+vi.mock("@/lib/api/notes", () => ({
+  listAllNotes: async (query: ListNotesParams) => (await listNotes(query)).data,
+}));
 
 const { useNoteStore } = await import("../noteStore");
 
@@ -27,5 +29,15 @@ describe("note list fetches", () => {
     const state = useNoteStore.getState();
     expect(state.filters.folderId).toBeNull();
     expect(state.notes.map((note) => note.id)).toEqual([1, 2]);
+  });
+
+  it("hold every matching note, not just the first page", async () => {
+    listNotes.mockResolvedValueOnce(page(...Array.from({ length: 30 }, (_, index) => index + 1)));
+
+    await useNoteStore.getState().fetchNotes({ skip: 0, limit: 24 });
+
+    expect(listNotes).toHaveBeenLastCalledWith(expect.not.objectContaining({ limit: expect.anything() }));
+    expect(useNoteStore.getState().notes).toHaveLength(30);
+    expect(useNoteStore.getState().total).toBe(30);
   });
 });
