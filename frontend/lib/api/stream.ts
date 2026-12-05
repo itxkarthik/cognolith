@@ -1,6 +1,6 @@
 import { apiConfig, tokenKeys } from "../../config/api";
-import type { ChatMessageResponse } from "../../types";
-import { readCookie } from "./client";
+import type { ApiError, ChatMessageResponse } from "../../types";
+import { normalizeErrorMessage, readCookie } from "./client";
 
 export type ChatStreamEvent =
   | { type: "generation_started"; session_id: number; user_message: ChatMessageResponse; assistant_message: ChatMessageResponse }
@@ -35,7 +35,10 @@ function parseFrame(frame: string): ChatStreamEvent | null {
 }
 
 export async function parseSSEStream(response: Response, options: StreamOptions = {}): Promise<void> {
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => undefined)) as ApiError | undefined;
+    throw new Error(normalizeErrorMessage(body, `The request failed (HTTP ${response.status}).`));
+  }
   if (!response.body) throw new Error("Response body is empty");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

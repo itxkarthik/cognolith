@@ -34,7 +34,7 @@ export class APIRequestError extends Error {
 	}
 }
 
-function normalizeErrorMessage(data: ApiError | undefined, fallback: string): string {
+export function normalizeErrorMessage(data: ApiError | undefined, fallback: string): string {
 	if (!data) {
 		return fallback;
 	}

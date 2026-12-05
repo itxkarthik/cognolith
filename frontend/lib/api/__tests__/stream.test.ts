@@ -47,4 +47,10 @@ describe("parseSSEStream", () => {
     expect(onEvent).toHaveBeenCalledOnce();
     expect(onEvent.mock.calls[0][0].type).toBe("answer_reset");
   });
+
+  it("turns a refused request into the server's message", async () => {
+    const refused = new Response(JSON.stringify({ detail: "Note not found" }), { status: 404 });
+
+    await expect(parseSSEStream(refused)).rejects.toThrow(/^Note not found$/);
+  });
 });
