@@ -195,9 +195,10 @@ function NotesWorkspace() {
   }, [draftsByNoteId, noteConflict, selectedNote]);
 
   useEffect(() => {
-    if (!selectedNote && notes.length > 0) {
-      setSelectedNote(notes[0]);
-    }
+    if (selectedNote) return;
+    // Never the note being deleted: it stays in the list until the server answers
+    const first = notes.find((note) => !deletingNoteIdsRef.current.has(note.id));
+    if (first) setSelectedNote(first);
   }, [notes, selectedNote, setSelectedNote]);
 
   const refreshVaultNotes = useCallback(async () => {
@@ -313,7 +314,10 @@ function NotesWorkspace() {
 
     const noteId = selectedNote.id;
     deletingNoteIdsRef.current.add(noteId);
-    setSelectedNote(null);
+    // Open the note below it (or above, at the end) now: clearing the selection let the list re-open the
+    // note being deleted until the server answered, so the editor flickered between notes
+    const index = notes.findIndex((note) => note.id === noteId);
+    setSelectedNote(notes[index + 1] ?? notes[index - 1] ?? null);
     setDraftsByNoteId((prev) => {
       const next = { ...prev };
       delete next[noteId];
@@ -332,7 +336,7 @@ function NotesWorkspace() {
     } finally {
       deletingNoteIdsRef.current.delete(noteId);
     }
-  }, [clearError, deleteNoteById, fetchNoteById, refreshVaultNotes, selectedNote, setSelectedNote]);
+  }, [clearError, deleteNoteById, fetchNoteById, notes, refreshVaultNotes, selectedNote, setSelectedNote]);
 
   const isSavingState = isSaving || isAutoSaving;
   const hasConflict = Boolean(selectedNote && noteConflict?.noteId === selectedNote.id);
