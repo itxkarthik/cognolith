@@ -816,6 +816,7 @@ def test_schedule_pauses_and_resumes_a_full_interval_later(session, monkeypatch)
     _connection(session, user)
     _configure_drive(monkeypatch)
     due = datetime.now(UTC) - timedelta(hours=1)
+    assert user.id is not None
     session.add(BackupSchedule(user_id=user.id, enabled=True, interval_hours=24, next_due_at=due))
     session.commit()
 
