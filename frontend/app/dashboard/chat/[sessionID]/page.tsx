@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { useTextPrompt } from "@/components/ui/text-prompt";
 import { deleteChatSession, exportChatMarkdown, updateChatSession, type ChatSessionUpdate } from "@/lib/api/chat";
 import { getAIReadiness } from "@/lib/api/health";
 import { listFolders } from "@/lib/api/notes";
@@ -40,6 +41,7 @@ export default function ChatSessionPage() {
   const [models, setModels] = useState<OllamaModelOption[]>([]);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
+  const { confirm, dialog: confirmDialog } = useTextPrompt();
   const [saveOpen, setSaveOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -129,11 +131,19 @@ export default function ChatSessionPage() {
   };
 
   const deleteChat = async () => {
-    if (!window.confirm(`Delete "${activeSession?.title || `Session ${sessionId}`}" and all its messages? This cannot be undone.`)) return;
+    const title = activeSession?.title || `Session ${sessionId}`;
+    const agreed = await confirm({
+      title: `Delete "${title}"?`,
+      description: "All its messages are deleted too. This can't be undone.",
+      confirmLabel: "Delete chat",
+      destructive: true,
+    });
+    if (!agreed) return;
     try {
       await deleteChatSession(sessionId);
       setSelectedSession(null);
       router.push("/dashboard/chat");
+      toast.success(`Deleted "${title}".`);
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : "The chat could not be deleted.");
     }
@@ -381,6 +391,7 @@ export default function ChatSessionPage() {
           });
         }}
       />
+      {confirmDialog}
     </div>
   );
 }

@@ -15,7 +15,12 @@ export type TextPromptOptions = {
   confirmLabel?: string;
   // Lets an empty answer through as "" (e.g. to clear a value) instead of disabling Save
   allowEmpty?: boolean;
+  // A yes/no question: no text field, and a red button for a delete
+  question?: boolean;
+  destructive?: boolean;
 };
+
+export type ConfirmOptions = Omit<TextPromptOptions, "label" | "defaultValue" | "placeholder" | "allowEmpty" | "question">;
 
 type Pending = TextPromptOptions & { resolve: (value: string | null) => void };
 
@@ -26,10 +31,15 @@ export function promptAnswer(typed: string, allowEmpty = false): string | null {
 }
 
 /**
- * An in-app replacement for window.prompt: `ask(options)` opens a dialog and resolves to
- * the trimmed text, or null when it is cancelled (or left empty, unless allowEmpty). Render `dialog` once.
+ * In-app replacements for window.prompt and window.confirm: `ask(options)` opens a dialog and resolves to
+ * the trimmed text, or null when it is cancelled (or left empty, unless allowEmpty); `confirm(options)`
+ * resolves to whether the reader agreed. Render `dialog` once.
  */
-export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<string | null>; dialog: ReactNode } {
+export function useTextPrompt(): {
+  ask: (options: TextPromptOptions) => Promise<string | null>;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  dialog: ReactNode;
+} {
   const [pending, setPending] = useState<Pending | null>(null);
   const [value, setValue] = useState("");
   const pendingRef = useRef<Pending | null>(null);
@@ -51,6 +61,11 @@ export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<
     });
   }, []);
 
+  const confirm = useCallback(
+    async (options: ConfirmOptions) => (await ask({ ...options, question: true, allowEmpty: true })) !== null,
+    [ask]
+  );
+
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     const answer = promptAnswer(value, pending?.allowEmpty);
@@ -65,21 +80,27 @@ export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<
             <DialogTitle>{pending?.title}</DialogTitle>
             {pending?.description ? <DialogDescription>{pending.description}</DialogDescription> : null}
           </DialogHeader>
-          <label className="block space-y-1.5 text-sm">
-            <span className="text-muted-foreground">{pending?.label ?? "Name"}</span>
-            <Input
-              autoFocus
-              value={value}
-              placeholder={pending?.placeholder}
-              onChange={(event) => setValue(event.target.value)}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </label>
+          {pending?.question ? null : (
+            <label className="block space-y-1.5 text-sm">
+              <span className="text-muted-foreground">{pending?.label ?? "Name"}</span>
+              <Input
+                autoFocus
+                value={value}
+                placeholder={pending?.placeholder}
+                onChange={(event) => setValue(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => finish(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={promptAnswer(value, pending?.allowEmpty) === null}>
+            <Button
+              type="submit"
+              variant={pending?.destructive ? "destructive" : "default"}
+              disabled={promptAnswer(value, pending?.allowEmpty) === null}
+            >
               {pending?.confirmLabel ?? "Save"}
             </Button>
           </DialogFooter>
@@ -88,5 +109,5 @@ export function useTextPrompt(): { ask: (options: TextPromptOptions) => Promise<
     </Dialog>
   );
 
-  return { ask, dialog };
+  return { ask, confirm, dialog };
 }

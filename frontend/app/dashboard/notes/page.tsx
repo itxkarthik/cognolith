@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronLeft, Download, History, Info, LayoutTemplate, MoreHorizontal, PanelLeft, PanelRight, Plus, Trash2 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NoteDetails } from "@/components/features/notes/NoteDetails";
@@ -117,9 +117,10 @@ export default function NotesPage() {
 
 function NotesWorkspace() {
   // Names and titles are asked in an in-app dialog, not the browser's prompt()
-  const { ask, dialog: promptDialog } = useTextPrompt();
+  const { ask, confirm, dialog: promptDialog } = useTextPrompt();
   // Read as state, so a palette link to ?note= or ?new=1 works while this page is open
   const searchParams = useSearchParams();
+  const router = useRouter();
   const requestedNote = searchParams.get("note");
   const wantsNewNote = searchParams.get("new") === "1";
   const requestedFolder = searchParams.get("folder");
@@ -435,15 +436,24 @@ function NotesWorkspace() {
   );
 
   const handleDeleteFolder = useCallback(
-    (folder: NoteFolder) => {
-      if (!window.confirm(`Delete the folder "${folder.name}" and its subfolders? Their notes move to the trash.`)) return;
-      void organize(async () => {
+    async (folder: NoteFolder) => {
+      const agreed = await confirm({
+        title: `Delete "${folder.name}"?`,
+        description: "Its subfolders are deleted too, and every note in them moves to the trash.",
+        confirmLabel: "Delete folder",
+        destructive: true,
+      });
+      if (!agreed) return;
+      await organize(async () => {
         await deleteFolder(folder.id);
         // A list showing the folder or anything below it goes up to the folder's parent
         if (folderPath(filters.folderId, folders).has(folder.id)) setFolderFilter(folder.parent_folder_id ?? null);
+        toast.success(`Deleted "${folder.name}". Its notes are in the trash.`, {
+          action: { label: "Open trash", onClick: () => router.push("/dashboard/trash") },
+        });
       }, "The folder could not be deleted.");
     },
-    [filters.folderId, folders, organize, setFolderFilter]
+    [confirm, filters.folderId, folders, organize, router, setFolderFilter]
   );
 
   const handleRenameTag = useCallback(
@@ -475,27 +485,40 @@ function NotesWorkspace() {
   );
 
   const handleDeleteTag = useCallback(
-    (tag: NoteTag) => {
-      if (!window.confirm(`Delete the tag "${tag.name}"? It is removed from its notes.`)) return;
-      void organize(async () => {
+    async (tag: NoteTag) => {
+      const agreed = await confirm({
+        title: `Delete the tag "${tag.name}"?`,
+        description: "It is removed from its notes. The notes stay.",
+        confirmLabel: "Delete tag",
+        destructive: true,
+      });
+      if (!agreed) return;
+      await organize(async () => {
         await deleteTag(tag.id);
         retagDrafts(tag.id, null);
         if (filters.tagId === tag.id) setTagFilter(null);
+        toast.success(`Deleted the tag "${tag.name}".`);
       }, "The tag could not be deleted.");
     },
-    [filters.tagId, organize, retagDrafts, setTagFilter]
+    [confirm, filters.tagId, organize, retagDrafts, setTagFilter]
   );
 
   const handleMergeTag = useCallback(
-    (tag: NoteTag, into: NoteTag) => {
-      if (!window.confirm(`Merge "${tag.name}" into "${into.name}"? Its notes get "${into.name}" and "${tag.name}" is deleted.`)) return;
-      void organize(async () => {
+    async (tag: NoteTag, into: NoteTag) => {
+      const agreed = await confirm({
+        title: `Merge "${tag.name}" into "${into.name}"?`,
+        description: `Its notes get "${into.name}", and "${tag.name}" is deleted.`,
+        confirmLabel: "Merge",
+      });
+      if (!agreed) return;
+      await organize(async () => {
         await mergeTag(tag.id, into.id);
         retagDrafts(tag.id, into.id);
         if (filters.tagId === tag.id) setTagFilter(into.id);
+        toast.success(`Merged "${tag.name}" into "${into.name}".`);
       }, "The tags could not be merged.");
     },
-    [filters.tagId, organize, retagDrafts, setTagFilter]
+    [confirm, filters.tagId, organize, retagDrafts, setTagFilter]
   );
 
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
@@ -570,13 +593,20 @@ function NotesWorkspace() {
   }, [ask, draft.content, draft.title, loadTemplates, selectedNote]);
 
   const handleDeleteTemplate = useCallback(
-    (template: NoteTemplate) => {
-      if (!window.confirm(`Delete the template "${template.name}"? Notes made from it are kept.`)) return;
-      deleteTemplate(template.id)
+    async (template: NoteTemplate) => {
+      const agreed = await confirm({
+        title: `Delete the template "${template.name}"?`,
+        description: "Notes made from it are kept.",
+        confirmLabel: "Delete template",
+        destructive: true,
+      });
+      if (!agreed) return;
+      await deleteTemplate(template.id)
         .then(loadTemplates)
+        .then(() => toast.success(`Deleted the template "${template.name}".`))
         .catch((caught: unknown) => toast.error(caught instanceof Error ? caught.message : "The template could not be deleted."));
     },
-    [loadTemplates]
+    [confirm, loadTemplates]
   );
 
   const changeDailySettings = useCallback(
