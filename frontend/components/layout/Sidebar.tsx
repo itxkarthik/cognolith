@@ -343,8 +343,13 @@ export function AppSidebar() {
     <Sidebar collapsible="icon" variant="inset" className="border-r-0">
       <SidebarHeader className="gap-4 pt-3.5">
         <div className="flex items-center gap-2.5 px-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
-          <BrandMark />
-          <span className="flex-1 text-[13.5px] font-semibold group-data-[collapsible=icon]:sr-only">Cognolith</span>
+          <Link
+            href="/dashboard"
+            className="flex flex-1 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sage/40 group-data-[collapsible=icon]:flex-none"
+          >
+            <BrandMark />
+            <span className="text-[13.5px] font-semibold group-data-[collapsible=icon]:sr-only">Cognolith</span>
+          </Link>
           <SidebarTrigger className="text-mute" aria-label="Toggle sidebar" />
         </div>
         <SidebarMenu>
