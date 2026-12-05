@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { globalSearch, searchErrorMessage, type SearchEntityType } from "@/lib/api/search";
 import { SearchBar } from "@/components/features/search/SearchBar";
@@ -27,10 +27,12 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
   const [error, setError] = useState<string | null>(null);
   // False when the server had no embedding model: results are title and text matches only
   const [semanticAvailable, setSemanticAvailable] = useState(true);
+  const latestRequest = useRef(0);
 
   const performSearch = useCallback(
     async (searchQuery: string, targetPage: number, entityTypes: SearchEntityType[]) => {
       const trimmed = searchQuery.trim();
+      const request = ++latestRequest.current;
       if (!trimmed) {
         setResults([]);
         setTotal(0);
@@ -43,16 +45,19 @@ function SearchWorkspace({ initialQuery }: SearchWorkspaceProps) {
 
       try {
         const response = await globalSearch({ query: trimmed, entityTypes, page: targetPage, pageSize: 20 });
+        // A slower, older search (earlier page or filter) must not replace a newer one's results
+        if (request !== latestRequest.current) return;
         setResults(response.results);
         setTotal(response.total);
         setPage(response.page);
         setSemanticAvailable(response.semantic_available !== false);
       } catch (caught) {
+        if (request !== latestRequest.current) return;
         setResults([]);
         setTotal(0);
         setError(searchErrorMessage(caught));
       } finally {
-        setIsLoading(false);
+        if (request === latestRequest.current) setIsLoading(false);
       }
     },
     []
