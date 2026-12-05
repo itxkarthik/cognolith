@@ -48,7 +48,6 @@ NOTE_CONFLICT_MESSAGE = (
 _VERSIONED_FIELDS = {"title", "content"}
 # Namespace of the per-user folder-tree lock (pg_advisory_xact_lock's first key)
 _FOLDER_TREE_LOCK = 0x464F4C44  # "FOLD"
-_FOLDER_NAME_MAX_LENGTH = 255
 
 
 def create_note(*, session: Session, current_user: User, payload: NoteCreate) -> Notes:
@@ -459,38 +458,29 @@ def update_folder(
 
 def delete_folder(*, session: Session, current_user: User, folder_id: int) -> None:
     """
-    Delete a folder and move its notes and subfolders up to its parent (the root for a
-    top-level folder), in one transaction. Nothing inside is hidden or lost; a subfolder
-    whose name is taken in the parent gets a numbered suffix.
+    Delete a folder and every folder below it, in one transaction. Their notes go to
+    the trash, where they can be restored (to the root) until the trash is emptied.
     """
     user_id = _require_persisted_id(current_user.id, "User")
-    # Before collecting the contents: nothing can be added to the folder meanwhile
+    # Before collecting the subtree: nothing can be added to it meanwhile
     _lock_folder_tree(session=session, user_id=user_id)
     folder = _get_folder(session=session, user_id=user_id, folder_id=folder_id)
-    parent_id = folder.parent_folder_id
+    subtree = _folder_subtree_ids(session=session, user_id=user_id, root_id=folder_id)
+    in_subtree = (col(Notes.user_id) == user_id, col(Notes.folder_id).in_(subtree))
 
     session.exec(
         update(Notes)
-        .where(col(Notes.user_id) == user_id, col(Notes.folder_id) == folder_id)
-        .values(folder_id=parent_id, revision=col(Notes.revision) + 1)
+        .where(*in_subtree, col(Notes.is_deleted).is_not(True))
+        .values(is_deleted=True, deleted_at=datetime.now(UTC))
     )
-    children = session.exec(
-        select(NoteFolders)
-        .where(NoteFolders.user_id == user_id, NoteFolders.parent_folder_id == folder_id)
-        .order_by(col(NoteFolders.name).asc(), col(NoteFolders.id).asc())
-    ).all()
-    taken = _folder_names(session=session, user_id=user_id, parent_id=parent_id)
-    for child in children:
-        child.name = _unique_folder_name(child.name, taken)
-        taken.add(child.name)
-        child.parent_folder_id = parent_id
-        session.add(child)
-    # Write the moves first: `subfolders` cascades delete-orphan, so the folder must
-    # have no children left when it is deleted
+    # Trashed notes, new and old, leave the folders, so a restore lands at the root
+    session.exec(
+        update(Notes).where(*in_subtree).values(folder_id=None, revision=col(Notes.revision) + 1)
+    )
     session.flush()
     session.expire(folder, ["subfolders", "notes"])
-    # The emptied row is removed rather than flagged: a flagged row would still hold
-    # its name in the unique (user, name, parent) constraint
+    # `subfolders` cascades the delete down the tree; the rows are removed rather than
+    # flagged, since a flagged row would still hold its name in the unique constraint
     session.delete(folder)
     session.commit()
 
@@ -513,17 +503,6 @@ def _in_folder_parent(parent_id: int | None) -> ColumnElement[bool]:
     return column.is_(None) if parent_id is None else column == parent_id
 
 
-def _folder_names(*, session: Session, user_id: int, parent_id: int | None) -> set[str]:
-    # Soft-deleted rows count: the unique constraint covers them too
-    return set(
-        session.exec(
-            select(NoteFolders.name).where(
-                NoteFolders.user_id == user_id, _in_folder_parent(parent_id)
-            )
-        ).all()
-    )
-
-
 def _ensure_folder_name_free(
     *,
     session: Session,
@@ -539,19 +518,6 @@ def _ensure_folder_name_free(
         statement = statement.where(NoteFolders.id != exclude_id)
     if session.exec(statement).first() is not None:
         raise HTTPException(status_code=409, detail="A folder with this name already exists here")
-
-
-def _unique_folder_name(name: str, taken: set[str]) -> str:
-    """`name`, or "name (2)", "name (3)", ... shortened so it still fits the column."""
-    if name not in taken:
-        return name
-    suffix = 2
-    while True:
-        marker = f" ({suffix})"
-        candidate = name[: _FOLDER_NAME_MAX_LENGTH - len(marker)].rstrip() + marker
-        if candidate not in taken:
-            return candidate
-        suffix += 1
 
 
 def _lock_folder_tree(*, session: Session, user_id: int) -> None:
@@ -663,9 +629,7 @@ def delete_tag(*, session: Session, current_user: User, tag_id: int) -> None:
     session.commit()
 
 
-def merge_tag(
-    *, session: Session, current_user: User, tag_id: int, into_tag_id: int
-) -> NoteTags:
+def merge_tag(*, session: Session, current_user: User, tag_id: int, into_tag_id: int) -> NoteTags:
     """Give the tag's notes `into_tag_id` instead, then delete the tag."""
     if tag_id == into_tag_id:
         raise HTTPException(status_code=400, detail="A tag can't be merged into itself")
@@ -945,7 +909,9 @@ def get_graph_attachments(
             session.exec(
                 select(NoteTagRelations.note_id, NoteTags)
                 .join(NoteTags, col(NoteTags.id) == col(NoteTagRelations.tag_id))
-                .where(col(NoteTagRelations.note_id).in_(note_ids), NoteTags.user_id == current_user.id)
+                .where(
+                    col(NoteTagRelations.note_id).in_(note_ids), NoteTags.user_id == current_user.id
+                )
             ).all()
         )
         if note_ids
@@ -956,15 +922,19 @@ def get_graph_attachments(
     return documents, tags, note_documents, note_tags
 
 
-def suggest_links(*, session: Session, current_user: User, note_id: int, limit: int = 3) -> list[Notes]:
+def suggest_links(
+    *, session: Session, current_user: User, note_id: int, limit: int = 3
+) -> list[Notes]:
     """Notes whose text mentions this note's title but that aren't linked to it either way."""
     note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
     title = note.title.strip()
     # A very short title would match half the workspace
     if len(title) < 3:
         return []
-    linked = select(NoteLinks.source_note_id).where(NoteLinks.target_note_id == note_id).union(
-        select(NoteLinks.target_note_id).where(NoteLinks.source_note_id == note_id)
+    linked = (
+        select(NoteLinks.source_note_id)
+        .where(NoteLinks.target_note_id == note_id)
+        .union(select(NoteLinks.target_note_id).where(NoteLinks.source_note_id == note_id))
     )
     return list(
         session.exec(

@@ -43,6 +43,7 @@ import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
 import { useNoteStore } from "@/store/noteStore";
+import { folderPath } from "@/components/layout/Sidebar";
 import { cn } from "@/lib/utils/cn";
 import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
@@ -392,8 +393,10 @@ function NotesWorkspace() {
       // The store's current filters, not this render's: a deleted folder has already been left
       fetchNotes({ skip: 0 }),
     ]);
-    if (selectedNoteId !== undefined) await fetchNoteById(selectedNoteId);
-  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, refreshVaultNotes, selectedNoteId]);
+    // Still open after the reload: a note trashed with its folder has been dropped from the list
+    const stillOpen = useNoteStore.getState().selectedNote;
+    if (stillOpen) await fetchNoteById(stillOpen.id);
+  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, refreshVaultNotes]);
 
   const organize = useCallback(
     async (action: () => Promise<unknown>, fallback: string) => {
@@ -439,13 +442,14 @@ function NotesWorkspace() {
 
   const handleDeleteFolder = useCallback(
     (folder: NoteFolder) => {
-      if (!window.confirm(`Delete the folder "${folder.name}"? Its notes and subfolders move up a level.`)) return;
+      if (!window.confirm(`Delete the folder "${folder.name}" and its subfolders? Their notes move to the trash.`)) return;
       void organize(async () => {
         await deleteFolder(folder.id);
-        if (filters.folderId === folder.id) setFolderFilter(folder.parent_folder_id ?? null);
+        // A list showing the folder or anything below it goes up to the folder's parent
+        if (folderPath(filters.folderId, folders).has(folder.id)) setFolderFilter(folder.parent_folder_id ?? null);
       }, "The folder could not be deleted.");
     },
-    [filters.folderId, organize, setFolderFilter]
+    [filters.folderId, folders, organize, setFolderFilter]
   );
 
   const handleRenameTag = useCallback(

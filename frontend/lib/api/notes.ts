@@ -125,7 +125,7 @@ export async function updateFolder(id: number, payload: FolderUpdate): Promise<N
 	return response.data;
 }
 
-// Its notes and subfolders move up to its parent
+// Its subfolders are deleted too, and the notes in them all go to the trash
 export async function deleteFolder(id: number): Promise<MessageResponse> {
 	const response = await apiClient.delete<MessageResponse>(`/notes/folders/${id}`);
 	return response.data;

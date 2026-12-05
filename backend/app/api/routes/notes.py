@@ -510,9 +510,9 @@ def update_folder_endpoint(
 def delete_folder_endpoint(
     *, session: SessionDep, current_user: CurrentUser, folder_id: int
 ) -> Any:
-    """Delete a folder; its notes and subfolders move up to its parent."""
+    """Delete a folder and its subfolders; their notes go to the trash."""
     delete_folder(session=session, current_user=current_user, folder_id=folder_id)
-    return Message(message="Folder deleted; its contents moved to the parent folder")
+    return Message(message="Folder deleted; its notes are in the trash")
 
 
 @router.post(

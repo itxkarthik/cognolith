@@ -18,6 +18,7 @@ from app.models.user import User, UserCreate
 from app.schemas.note import FolderCreate, FolderUpdate
 from app.services import note_service
 from app.services.note_service import create_folder, delete_folder, list_folders, update_folder
+from app.services.trash_service import restore_note
 
 API = settings.API_V1_STR
 EMAIL = "folders@example.com"
@@ -60,31 +61,42 @@ def _fresh[T: SQLModel](session: Session, model: type[T], row_id: int | None) ->
     return row
 
 
-def test_deleting_a_folder_moves_its_contents_to_the_parent(session: Session, user: User) -> None:
+def test_deleting_a_folder_trashes_its_notes_and_removes_its_subfolders(
+    session: Session, user: User
+) -> None:
     parent = _folder(session, user, "Projects")
     doomed = _folder(session, user, "Atlas", parent)
     child = _folder(session, user, "Drafts", doomed)
-    note = _note(session, user, doomed, "Plan")
-    assert doomed.id is not None
+    inside = _note(session, user, doomed, "Plan")
+    deeper = _note(session, user, child, "Sketch")
+    kept = _note(session, user, parent, "Roadmap")
+    assert doomed.id is not None and inside.id is not None
 
     delete_folder(session=session, current_user=user, folder_id=doomed.id)
 
     assert _reload(session, NoteFolders, doomed.id) is None
-    assert _fresh(session, Notes, note.id).folder_id == parent.id
-    assert _fresh(session, NoteFolders, child.id).parent_folder_id == parent.id
+    assert _reload(session, NoteFolders, child.id) is None
+    for note in (inside, deeper):
+        trashed = _fresh(session, Notes, note.id)
+        assert trashed.is_deleted and trashed.deleted_at is not None
+        assert trashed.folder_id is None
+    assert not _fresh(session, Notes, kept.id).is_deleted
+    assert _fresh(session, Notes, kept.id).folder_id == parent.id
     assert {folder.name for folder in list_folders(session=session, current_user=user)} == {
-        "Projects",
-        "Drafts",
+        "Projects"
     }
 
+    restore_note(session=session, current_user=user, note_id=inside.id)
+    restored = _fresh(session, Notes, inside.id)
+    assert not restored.is_deleted and restored.folder_id is None
 
-def test_deleting_keeps_contents_already_loaded_in_the_session(
+
+def test_deleting_trashes_contents_already_loaded_in_the_session(
     session: Session, user: User
 ) -> None:
     # Loaded collections must not decide the outcome: `subfolders` cascades
     # delete-orphan and `notes` would be detached to the root on delete
-    parent = _folder(session, user, "Projects")
-    doomed = _folder(session, user, "Atlas", parent)
+    doomed = _folder(session, user, "Atlas")
     child = _folder(session, user, "Drafts", doomed)
     note = _note(session, user, doomed, "Plan")
     assert doomed.id is not None
@@ -93,35 +105,8 @@ def test_deleting_keeps_contents_already_loaded_in_the_session(
 
     delete_folder(session=session, current_user=user, folder_id=doomed.id)
 
-    assert _fresh(session, NoteFolders, child.id).parent_folder_id == parent.id
-    assert _fresh(session, Notes, note.id).folder_id == parent.id
-
-
-def test_deleting_a_top_level_folder_moves_contents_to_the_root(
-    session: Session, user: User
-) -> None:
-    doomed = _folder(session, user, "Inbox")
-    note = _note(session, user, doomed, "Loose")
-    child = _folder(session, user, "Later", doomed)
-    assert doomed.id is not None
-
-    delete_folder(session=session, current_user=user, folder_id=doomed.id)
-
-    assert _fresh(session, Notes, note.id).folder_id is None
-    assert _fresh(session, NoteFolders, child.id).parent_folder_id is None
-
-
-def test_a_moved_subfolder_with_a_taken_name_is_renamed(session: Session, user: User) -> None:
-    parent = _folder(session, user, "Work")
-    _folder(session, user, "Archive", parent)
-    _folder(session, user, "Archive (2)", parent)
-    doomed = _folder(session, user, "Old", parent)
-    moved = _folder(session, user, "Archive", doomed)
-    assert doomed.id is not None
-
-    delete_folder(session=session, current_user=user, folder_id=doomed.id)
-
-    assert _fresh(session, NoteFolders, moved.id).name == "Archive (3)"
+    assert _reload(session, NoteFolders, child.id) is None
+    assert _fresh(session, Notes, note.id).is_deleted
 
 
 def test_deleting_frees_the_name_for_a_new_folder(session: Session, user: User) -> None:
@@ -216,6 +201,7 @@ def test_folder_routes_rename_and_delete(session: Session, user: User) -> None:
     assert deleted.status_code == 200
     assert missing.status_code == 404
     assert _fresh(session, Notes, note.id).folder_id is None
+    assert _fresh(session, Notes, note.id).is_deleted
 
 
 def _pause_for_the_other_request(monkeypatch: pytest.MonkeyPatch, name: str) -> threading.Barrier:
@@ -294,23 +280,22 @@ def test_crossed_moves_cannot_make_a_loop(
     assert None in parents  # one of them is still reachable from the root
 
 
-def test_a_folder_created_during_a_delete_is_not_lost(
+def test_a_folder_created_during_a_delete_does_not_survive_it(
     session: Session, user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    parent = _folder(session, user, "Projects")
-    doomed = _folder(session, user, "Atlas", parent)
-    assert doomed.id is not None and parent.id is not None
+    doomed = _folder(session, user, "Atlas")
+    assert doomed.id is not None
     doomed_id = doomed.id
     created = threading.Event()
-    original = note_service._folder_names
+    original = note_service._folder_subtree_ids
 
-    def names_then_wait(*args: Any, **kwargs: Any) -> set[str]:
-        # The delete has read the folder's children; a new child lands now
+    def subtree_then_wait(*args: Any, **kwargs: Any) -> set[int]:
+        # The delete has read the subtree; a new child tries to land now
         result = original(*args, **kwargs)
         created.wait(timeout=1)
         return result
 
-    monkeypatch.setattr(note_service, "_folder_names", names_then_wait)
+    monkeypatch.setattr(note_service, "_folder_subtree_ids", subtree_then_wait)
 
     def create_child(own_session: Session, own_user: User) -> object:
         try:
@@ -328,23 +313,6 @@ def test_a_folder_created_during_a_delete_is_not_lost(
         _as_user(user, create_child),
     )
 
-    late = session.exec(select(NoteFolders).where(NoteFolders.name == "Late")).all()
-    if outcomes == ["ok", "ok"]:
-        assert [folder.parent_folder_id for folder in late] == [parent.id]
-    else:
-        assert outcomes == ["404", "ok"] and late == []
-
-
-def test_a_renamed_subfolder_still_fits_the_name_limit(session: Session, user: User) -> None:
-    long_name = "x" * 255
-    parent = _folder(session, user, "Projects")
-    _folder(session, user, long_name, parent)
-    doomed = _folder(session, user, "Atlas", parent)
-    moved = _folder(session, user, long_name, doomed)
-    assert doomed.id is not None
-
-    delete_folder(session=session, current_user=user, folder_id=doomed.id)
-
-    renamed = _fresh(session, NoteFolders, moved.id)
-    assert renamed.parent_folder_id == parent.id
-    assert renamed.name == "x" * 251 + " (2)"
+    # Either the child was made first and went with the folder, or it found the folder gone
+    assert outcomes in (["ok", "ok"], ["404", "ok"])
+    assert session.exec(select(NoteFolders).where(NoteFolders.name == "Late")).all() == []
