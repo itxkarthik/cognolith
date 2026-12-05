@@ -464,6 +464,8 @@ export function GoogleDriveBackupSettings() {
     );
     const url = new URL(window.location.href);
     url.searchParams.delete("drive");
+    // Without it the settings page would fall back to Profile and unmount this message
+    url.searchParams.set("section", "backup");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
     return () => window.clearTimeout(messageUpdate);
   }, []);
