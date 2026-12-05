@@ -52,7 +52,7 @@ interface ErrorBoundaryState {
  * @param showDetails - Show error details in development mode
  *
  * @example
- * <ErrorBoundary level="section" onError={reportToSentry}>
+ * <ErrorBoundary level="section" onError={logError}>
  *   <Dashboard />
  * </ErrorBoundary>
  */
