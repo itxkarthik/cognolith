@@ -19,6 +19,7 @@ from app.models.note import NoteFolders, NoteLinks, Notes
 from app.models.user import User
 from app.schemas.trash import TrashItem, TrashResponse
 from app.services.document_service import remove_uploaded_files
+from app.services.note_service import apply_incoming_wiki_links
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,9 @@ def list_trash(*, session: Session, current_user: User) -> TrashResponse:
     )
 
 
-def _note_items(*, session: Session, user_id: int | None, notes: Sequence[Notes]) -> list[TrashItem]:
+def _note_items(
+    *, session: Session, user_id: int | None, notes: Sequence[Notes]
+) -> list[TrashItem]:
     """Trash rows for notes, with folder names and incoming links fetched in one query each."""
     note_ids = [n.id for n in notes if n.id is not None]
     folder_ids = {n.folder_id for n in notes if n.folder_id is not None}
@@ -145,11 +148,16 @@ def restore_note(*, session: Session, current_user: User, note_id: int) -> None:
     note.deleted_at = None
     note.revision += 1
     session.add(note)
+    # [[links]] to its title written while it was in the trash connect now
+    if note.user_id is not None:
+        apply_incoming_wiki_links(session=session, user_id=note.user_id, target_note=note)
     session.commit()
 
 
 def restore_document(*, session: Session, current_user: User, document_id: int) -> None:
-    document = _trashed_document(session=session, current_user=current_user, document_id=document_id)
+    document = _trashed_document(
+        session=session, current_user=current_user, document_id=document_id
+    )
     if not _has_file(document):
         raise ConflictError(FILE_GONE_MESSAGE)
     if document.status == DocumentStatus.deleted:
@@ -171,7 +179,9 @@ def delete_note_forever(*, session: Session, current_user: User, note_id: int) -
 
 
 def delete_document_forever(*, session: Session, current_user: User, document_id: int) -> None:
-    document = _trashed_document(session=session, current_user=current_user, document_id=document_id)
+    document = _trashed_document(
+        session=session, current_user=current_user, document_id=document_id
+    )
     paths = _purge_documents(session=session, condition=col(Document.id) == document.id)
     session.commit()
     remove_uploaded_files(paths)
@@ -205,7 +215,10 @@ def _purge_notes(*, session: Session, condition: ColumnElement[bool]) -> int:
     )
     # The condition is checked again by the delete, so a note restored meanwhile stays
     result = session.exec(
-        delete(Notes).where(condition).returning(col(Notes.id)).execution_options(synchronize_session=False)
+        delete(Notes)
+        .where(condition)
+        .returning(col(Notes.id))
+        .execution_options(synchronize_session=False)
     )
     return len(result.all())
 

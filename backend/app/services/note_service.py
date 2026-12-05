@@ -110,7 +110,7 @@ def create_note(*, session: Session, current_user: User, payload: NoteCreate) ->
         _apply_wiki_links(
             session=session, current_user=current_user, source_note=note, content=clean_content
         )
-        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
+        apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -317,7 +317,7 @@ def update_note(
             session=session, current_user=current_user, source_note=note, content=note.content
         )
     if note.title.casefold() != old_title.casefold():
-        _apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
+        apply_incoming_wiki_links(session=session, user_id=user_id, target_note=note)
 
     # Snapshot, pruning, relationships and update commit together, so a failed update
     # leaves nothing half-applied
@@ -752,7 +752,7 @@ def _apply_wiki_links(
     return added, removed
 
 
-def _apply_incoming_wiki_links(*, session: Session, user_id: int, target_note: Notes) -> None:
+def apply_incoming_wiki_links(*, session: Session, user_id: int, target_note: Notes) -> None:
     """Point other notes' [[Title]] links at a note created or renamed after they were written.
 
     _apply_wiki_links only runs when the linking note is saved, so without this a link
