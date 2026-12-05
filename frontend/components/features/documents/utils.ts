@@ -65,3 +65,8 @@ export const TONE_TEXT: Record<DocumentStateTone, string> = {
 
 export const NOT_SEARCHABLE_MESSAGE =
   "Chat and search can't use this document yet: its embeddings could not be generated. They are retried on your next search or chat.";
+
+/** Only web addresses become links: a `javascript:` URL restored from a crafted backup would run in the app when clicked. */
+export function isWebUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}

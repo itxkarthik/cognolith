@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { documentSteps } from "@/components/features/documents/DocumentDetails";
-import { documentState, matchesKind } from "@/components/features/documents/utils";
+import { documentState, isWebUrl, matchesKind } from "@/components/features/documents/utils";
 import type { DocumentResponse } from "@/types";
 
 const doc = (overrides: Partial<DocumentResponse>): DocumentResponse => ({
@@ -55,5 +55,15 @@ describe("documentSteps", () => {
 
   it("skips the index when reading failed", () => {
     expect(documentSteps(doc({ status: "failed", embedding_status: "pending" }))[2]).toMatchObject({ state: "failed", detail: "skipped" });
+  });
+});
+
+describe("isWebUrl", () => {
+  it("links only http and https addresses", () => {
+    expect(isWebUrl("https://example.com/page")).toBe(true);
+    expect(isWebUrl("HTTP://example.com")).toBe(true);
+    expect(isWebUrl("javascript:alert(1)")).toBe(false);
+    expect(isWebUrl(" JavaScript:alert(1)")).toBe(false);
+    expect(isWebUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
   });
 });

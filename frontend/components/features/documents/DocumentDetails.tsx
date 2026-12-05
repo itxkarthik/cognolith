@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils/cn";
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";
 
-import { formatBytes, NOT_SEARCHABLE_MESSAGE } from "./utils";
+import { formatBytes, isWebUrl, NOT_SEARCHABLE_MESSAGE } from "./utils";
 
 // Uploads are processed in the background after the upload returns; poll until done
 const PROCESSING_POLL_MS = 2000;
@@ -217,9 +217,13 @@ export function DocumentDetails({ document, onDeleted, pollWhileProcessing = tru
             <>
               <dt className="text-mute">From</dt>
               <dd className="truncate">
-                <a href={document.source_url} target="_blank" rel="noopener noreferrer nofollow" className="text-sage hover:underline">
-                  {document.source_url}
-                </a>
+                {isWebUrl(document.source_url) ? (
+                  <a href={document.source_url} target="_blank" rel="noopener noreferrer nofollow" className="text-sage hover:underline">
+                    {document.source_url}
+                  </a>
+                ) : (
+                  document.source_url
+                )}
               </dd>
             </>
           ) : null}
