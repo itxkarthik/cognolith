@@ -19,7 +19,7 @@ import { listFolders, listNotes, openDailyNote } from "@/lib/api/notes";
 import { usePreference } from "@/lib/devicePreferences";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { greeting, localIsoDate, relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { DocumentResponse, NoteFolder, NoteResponse } from "@/types";
 
 interface DashboardData {

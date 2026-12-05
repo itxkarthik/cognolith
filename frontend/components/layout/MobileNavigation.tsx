@@ -25,7 +25,7 @@ import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, Dr
 import { Button } from "@/components/ui";
 import { useAccountActions } from "@/components/layout/AccountActions";
 import { isActiveRoute } from "@/components/layout/Sidebar";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 const TABS: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/dashboard", label: "Home", icon: Home },

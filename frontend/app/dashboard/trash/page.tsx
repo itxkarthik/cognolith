@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { brokenLinksWarning, deleteForever, getTrash, restoreFromTrash, type TrashKind } from "@/lib/api/trash";
 import { relativeTime } from "@/lib/utils/dates";
 import { useNoteStore } from "@/store/noteStore";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { TrashItem, TrashResponse } from "@/types";
 
 type Entry = { kind: TrashKind; item: TrashItem };

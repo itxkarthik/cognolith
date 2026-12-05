@@ -15,7 +15,7 @@ import { createNoteLink, fetchFullGraph, fetchLinkSuggestions, type LinkSuggesti
 import { buildCanvas, type EdgeKind, nodeKey } from "@/lib/graphCanvas";
 
 type Canvas = ReturnType<typeof buildCanvas>;
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/utils/dates";
 
 const LINK_LABEL: Record<EdgeKind, string> = {

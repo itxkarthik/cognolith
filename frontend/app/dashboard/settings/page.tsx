@@ -20,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { updateMe } from "@/lib/api/auth";
 import { PREFERENCES, usePreference } from "@/lib/devicePreferences";
 import { useAuth } from "@/lib/hooks/useAuth";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 
 const SECTIONS = [

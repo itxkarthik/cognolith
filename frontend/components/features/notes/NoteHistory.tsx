@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { getNoteVersion, listNoteVersions } from "@/lib/api/notes";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { diffLines } from "@/lib/utils/lineDiff";
 import type { NoteVersion, NoteVersionSummary } from "@/types";
 

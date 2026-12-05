@@ -44,7 +44,7 @@ import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
 import { useNoteStore } from "@/store/noteStore";
 import { folderPath } from "@/components/layout/Sidebar";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
   ensureMarkdown,

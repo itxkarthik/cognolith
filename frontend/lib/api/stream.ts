@@ -1,12 +1,6 @@
 import { apiConfig, tokenKeys } from "../../config/api";
 import type { ChatMessageResponse } from "../../types";
-
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const prefix = `${encodeURIComponent(name)}=`;
-  const value = document.cookie.split("; ").find((item) => item.startsWith(prefix));
-  return value ? decodeURIComponent(value.slice(prefix.length)) : null;
-}
+import { readCookie } from "./client";
 
 export type ChatStreamEvent =
   | { type: "generation_started"; session_id: number; user_message: ChatMessageResponse; assistant_message: ChatMessageResponse }

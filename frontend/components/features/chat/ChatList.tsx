@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useChat } from "@/lib/hooks/useChat";
 import { localIsoDate } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { ChatSessionSummary } from "@/types";
 
 /** Whether the chat list pane is open on wide screens; the conversation header toggles it. */

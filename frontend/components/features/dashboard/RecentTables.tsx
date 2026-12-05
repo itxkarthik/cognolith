@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { documentKind, documentState, formatBytes, TONE_TEXT } from "@/components/features/documents/utils";
 import { relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { DocumentResponse, NoteFolder, NoteResponse } from "@/types";
 
 const row = "grid h-10 grid-cols-[minmax(0,1fr)_7.5rem_5.5rem] items-center gap-3 border-b border-border px-5";

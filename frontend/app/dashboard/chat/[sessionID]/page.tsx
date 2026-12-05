@@ -28,7 +28,7 @@ import { listFolders } from "@/lib/api/notes";
 import { getUserAISettings } from "@/lib/api/settings";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useChat } from "@/lib/hooks/useChat";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useChatStore } from "@/store/chatStore";
 import type { NoteFolder, OllamaModelOption } from "@/types";
 

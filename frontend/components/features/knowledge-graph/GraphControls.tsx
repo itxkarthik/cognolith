@@ -3,7 +3,7 @@
 import { KindDot } from "@/components/features/knowledge-graph/GraphView";
 import { useGraph } from "@/context/GraphContext";
 import type { Depth, NodeKind } from "@/lib/graphCanvas";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 const KINDS: { id: NodeKind; label: string }[] = [
   { id: "note", label: "Notes" },

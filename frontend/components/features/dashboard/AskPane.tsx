@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createChatSession } from "@/lib/api/chat";
 import type { AIReadiness } from "@/lib/api/health";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 /** What to tell the user when answers can't run yet; null when the local model is ready. */
 export function modelProblem(readiness: AIReadiness | null): { title: string; body: string; command: string | null } | null {

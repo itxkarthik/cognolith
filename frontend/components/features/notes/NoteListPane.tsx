@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { markdownToPlainText } from "@/lib/markdown";
 import { relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { DailyNoteSettings, NoteFolder, NoteResponse, NoteTag, NoteTemplate } from "@/types";
 
 interface NoteListPaneProps {

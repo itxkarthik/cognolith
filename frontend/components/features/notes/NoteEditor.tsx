@@ -2,7 +2,7 @@
 
 import { MarkdownEditor } from "@/components/editors/MarkdownEditor";
 import { relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { NoteResponse, NoteTag } from "@/types";
 
 interface NoteEditorProps {

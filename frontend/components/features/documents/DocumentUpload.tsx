@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { APIRequestError } from "@/lib/api/client";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";

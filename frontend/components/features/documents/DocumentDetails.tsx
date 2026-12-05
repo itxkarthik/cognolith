@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { regenerateDocumentSummary, reprocessDocument } from "@/lib/api/documents";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";
 

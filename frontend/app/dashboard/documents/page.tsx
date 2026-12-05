@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { APIRequestError } from "@/lib/api/client";
 import { createDocumentFromUrl } from "@/lib/api/documents";
 import { relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useDocumentStore } from "@/store/documentStore";
 import type { DocumentResponse } from "@/types";
 

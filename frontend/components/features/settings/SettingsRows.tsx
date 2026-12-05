@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 /** A titled card of settings rows (mono heading above, rows separated by hairlines). */
 export function SettingsGroup({

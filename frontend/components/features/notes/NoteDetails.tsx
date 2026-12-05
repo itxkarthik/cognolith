@@ -12,7 +12,7 @@ import { type AIReadiness, getAIReadiness } from "@/lib/api/health";
 import type { MarkdownHeading } from "@/lib/markdown";
 import { markdownToPlainText } from "@/lib/markdown";
 import { relativeTime } from "@/lib/utils/dates";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { NoteResponse } from "@/types";
 
 /** The sentence around the first [[title]] in a note, so a backlink shows why it links. */

@@ -11,7 +11,7 @@ import {
   placeholder,
 } from "@codemirror/view";
 
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { markdownLivePreview } from "@/components/editors/markdownLivePreview";
 
 interface MarkdownEditorProps {

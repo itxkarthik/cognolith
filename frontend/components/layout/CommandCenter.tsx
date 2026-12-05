@@ -10,7 +10,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { createChatSession } from "@/lib/api/chat";
 import { globalSearch, searchErrorMessage } from "@/lib/api/search";
 import { captureToInbox } from "@/lib/notes/quickCapture";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import { useNoteStore } from "@/store/noteStore";
 import type { SearchResultItem } from "@/types";
 

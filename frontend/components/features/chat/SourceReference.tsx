@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 import type { ChatSources } from "@/types";
 
 /** A citation number as the answer and the source cards show it. */

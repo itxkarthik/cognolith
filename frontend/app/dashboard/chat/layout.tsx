@@ -5,7 +5,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { ChatList, ChatPanesContext } from "@/components/features/chat/ChatList";
 import { PagePanel } from "@/components/layout/PagePanel";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 /** Chat list beside the open conversation; phones show one or the other. */
 export default function ChatLayout({ children }: { children: ReactNode }) {

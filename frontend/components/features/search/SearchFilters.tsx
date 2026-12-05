@@ -1,7 +1,7 @@
 "use client";
 
 import type { SearchEntityType } from "@/lib/api/search";
-import { cn } from "@/lib/utils/cn";
+import { cn } from "@/lib/utils";
 
 interface SearchFiltersProps {
   selectedTypes: SearchEntityType[];
