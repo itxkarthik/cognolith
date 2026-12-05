@@ -75,8 +75,14 @@ export default function TrashPage() {
     else toast.success(done);
   };
 
-  const restore = (targets: Entry[]) =>
-    void run(targets.filter(({ item }) => item.restorable), restoreFromTrash, targets.length === 1 ? `Restored "${targets[0].item.title}"` : "Restored everything");
+  // Documents whose file is gone can't come back; the message counts only what is restored
+  const restore = (targets: Entry[]) => {
+    const restorable = targets.filter(({ item }) => item.restorable);
+    if (restorable.length === 0) return void toast.error("Nothing here can be restored.");
+    const skipped = targets.length - restorable.length;
+    const done = restorable.length === 1 ? `Restored "${restorable[0].item.title}"` : skipped ? `Restored ${restorable.length} items` : "Restored everything";
+    void run(restorable, restoreFromTrash, done);
+  };
 
   const rowActions = (entry: Entry) => (
     <span className="flex gap-1 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:group-aria-[current=true]:opacity-100">
