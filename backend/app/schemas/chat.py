@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.utils.sanitization import sanitize_plain_text
+from app.utils.sanitization import sanitize_plain_text, strip_all_html
 from app.utils.validators import validate_no_sql_injection, validate_no_xss
 
 
@@ -49,9 +49,11 @@ class ChatMessageCreate(BaseModel):
     @field_validator("content", mode="before")
     @classmethod
     def sanitize_content(cls, value: str) -> str:
+        # No SQL pattern check: questions about SQL or code comments are normal here, and the
+        # text only ever reaches the database through parameterized queries. Line breaks stay:
+        # a pasted list or snippet must reach the model as written
         validate_no_xss(value)
-        validate_no_sql_injection(value)
-        return sanitize_plain_text(value)
+        return strip_all_html(value)
 
 
 class ChatSourceDocument(BaseModel):
