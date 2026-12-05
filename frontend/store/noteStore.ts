@@ -67,6 +67,8 @@ interface NoteState {
 	notes: NoteResponse[];
 	total: number;
 	selectedNote: NoteResponse | null;
+	/** Bumped when notes change outside the list (a restore from the trash), so the sidebar tree reloads */
+	vaultRevision: number;
 	folders: NoteFolder[];
 	tags: NoteTag[];
 	filters: NoteFilters;
@@ -93,6 +95,7 @@ interface NoteState {
 	createFolder: (payload: FolderCreate) => Promise<NoteFolder>;
 	createTag: (payload: TagCreate) => Promise<NoteTag>;
 	setSelectedNote: (note: NoteResponse | null) => void;
+	vaultChanged: () => void;
 	setSearch: (search: string) => void;
 	setFolderFilter: (folderId: number | null) => void;
 	setTagFilter: (tagId: number | null) => void;
@@ -135,6 +138,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	notes: [],
 	total: 0,
 	selectedNote: null,
+	vaultRevision: 0,
 	noteConflict: null,
 	folders: [],
 	tags: [],
@@ -361,6 +365,8 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 	setSelectedNote: (note) => {
 		set({ selectedNote: note });
 	},
+
+	vaultChanged: () => set((state) => ({ vaultRevision: state.vaultRevision + 1 })),
 
 	setSearch: (search) => {
 		set((state) => ({

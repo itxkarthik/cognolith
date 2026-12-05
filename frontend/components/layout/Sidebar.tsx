@@ -123,6 +123,7 @@ function FolderNav({ pathname }: { pathname: string }) {
   const folders = useNoteStore((state) => state.folders);
   const storeNotes = useNoteStore((state) => state.notes);
   const selectedNote = useNoteStore((state) => state.selectedNote);
+  const vaultRevision = useNoteStore((state) => state.vaultRevision);
   const activeFolderId = useNoteStore((state) => state.filters.folderId);
   const fetchFolders = useNoteStore((state) => state.fetchFolders);
   const createFolder = useNoteStore((state) => state.createFolder);
@@ -161,7 +162,7 @@ function FolderNav({ pathname }: { pathname: string }) {
     void fetchFolders();
   }, [fetchFolders]);
 
-  // The notes page's list is filtered, so the tree loads every note itself, again whenever a note is added, renamed or moved.
+  // The notes page's list is filtered, so the tree loads every note itself, again whenever a note is added, renamed, moved or restored.
   // shortcut: the first 100 notes (the API's page limit); page through them once vaults grow past that.
   const changeKey = storeNotes.map((note) => `${note.id}:${note.title}:${note.folder_id}`).join("|");
   useEffect(() => {
@@ -172,7 +173,7 @@ function FolderNav({ pathname }: { pathname: string }) {
     return () => {
       active = false;
     };
-  }, [changeKey, folders.length]);
+  }, [changeKey, folders.length, vaultRevision]);
 
   const showFolder = (folderId: number | null) => {
     setFolderFilter(folderId);

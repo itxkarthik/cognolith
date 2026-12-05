@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import { brokenLinksWarning, deleteForever, getTrash, restoreFromTrash, type TrashKind } from "@/lib/api/trash";
 import { relativeTime } from "@/lib/utils/dates";
+import { useNoteStore } from "@/store/noteStore";
 import { cn } from "@/lib/utils/cn";
 import type { TrashItem, TrashResponse } from "@/types";
 
@@ -68,6 +69,7 @@ export default function TrashPage() {
       }
     }
     await load();
+    if (action === restoreFromTrash) useNoteStore.getState().vaultChanged();
     setBusy(false);
     if (failed) toast.error(failed === targets.length ? "That didn't work. Try again." : `${failed} of ${targets.length} items failed. Try again.`);
     else toast.success(done);

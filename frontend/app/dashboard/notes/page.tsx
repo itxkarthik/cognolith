@@ -42,6 +42,7 @@ import {
 import { restoreFromTrash } from "@/lib/api/trash";
 import { useAutoSave } from "@/lib/hooks/useAutoSave";
 import { useNotes } from "@/lib/hooks/useNotes";
+import { useNoteStore } from "@/store/noteStore";
 import { cn } from "@/lib/utils/cn";
 import { showTrashedToast } from "@/lib/utils/undoToast";
 import {
@@ -330,6 +331,7 @@ function NotesWorkspace() {
       clearError();
       showTrashedToast("Note", async () => {
         await restoreFromTrash("notes", noteId);
+        useNoteStore.getState().vaultChanged();
         await refreshVaultNotes();
         await fetchNoteById(noteId);
       });
