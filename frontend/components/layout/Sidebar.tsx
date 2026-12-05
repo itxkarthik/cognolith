@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   ChevronRight,
@@ -51,7 +51,6 @@ import { initials, useAccountActions } from "@/components/layout/AccountActions"
 import { openCommandPalette } from "@/components/layout/CommandCenter";
 import { useTextPrompt } from "@/components/ui/text-prompt";
 import { useNoteStore } from "@/store/noteStore";
-import { listAllNotes } from "@/lib/api/notes";
 import { useOpenFolders } from "@/lib/devicePreferences";
 import { cn } from "@/lib/utils";
 import type { NoteFolder, NoteResponse } from "@/types";
@@ -123,7 +122,7 @@ function FolderNav({ pathname }: { pathname: string }) {
   const folders = useNoteStore((state) => state.folders);
   const storeNotes = useNoteStore((state) => state.notes);
   const selectedNote = useNoteStore((state) => state.selectedNote);
-  const vaultRevision = useNoteStore((state) => state.vaultRevision);
+  const storedNotes = useNoteStore((state) => state.allNotes);
   const activeFolderId = useNoteStore((state) => state.filters.folderId);
   const fetchFolders = useNoteStore((state) => state.fetchFolders);
   const createFolder = useNoteStore((state) => state.createFolder);
@@ -131,7 +130,12 @@ function FolderNav({ pathname }: { pathname: string }) {
   const setSelectedNote = useNoteStore((state) => state.setSelectedNote);
   const { ask, dialog } = useTextPrompt();
   const onNotes = isActiveRoute(pathname, "/dashboard/notes");
-  const [allNotes, setAllNotes] = useState<NoteResponse[]>([]);
+  // Notes the page just loaded or saved win over the shared list's copy
+  const allNotes = useMemo(() => {
+    const byId = new Map(storedNotes.map((note) => [note.id, note]));
+    storeNotes.forEach((note) => byId.set(note.id, note));
+    return [...byId.values()];
+  }, [storeNotes, storedNotes]);
   const children = useMemo(() => folderChildren(folders), [folders]);
   const notesIn = useMemo(() => {
     const ids = new Set(folders.map((folder) => folder.id));
@@ -162,17 +166,10 @@ function FolderNav({ pathname }: { pathname: string }) {
     void fetchFolders();
   }, [fetchFolders]);
 
-  // The notes page's list is filtered, so the tree loads every note itself, again whenever a note is added, renamed, moved or restored.
-  const changeKey = storeNotes.map((note) => `${note.id}:${note.title}:${note.folder_id}`).join("|");
+  // The store keeps the list current as notes are added, saved and deleted; a folder change can trash notes, so reload then
   useEffect(() => {
-    let active = true;
-    listAllNotes()
-      .then((notes) => active && setAllNotes(notes))
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [changeKey, folders.length, vaultRevision]);
+    void useNoteStore.getState().refreshAllNotes().catch(() => undefined);
+  }, [folders.length]);
 
   const showFolder = (folderId: number | null) => {
     setFolderFilter(folderId);

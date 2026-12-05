@@ -69,7 +69,7 @@ export default function TrashPage() {
       }
     }
     await load();
-    if (action === restoreFromTrash) useNoteStore.getState().vaultChanged();
+    if (action === restoreFromTrash) await useNoteStore.getState().refreshAllNotes().catch(() => undefined);
     setBusy(false);
     if (failed) toast.error(failed === targets.length ? "That didn't work. Try again." : `${failed} of ${targets.length} items failed. Try again.`);
     else toast.success(done);

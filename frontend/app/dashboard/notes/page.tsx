@@ -33,7 +33,6 @@ import {
   updateDailyNoteSettings,
   exportNotesMarkdown,
   importNotesMarkdown,
-  listAllNotes,
   mergeTag,
   saveNoteVersion,
   updateFolder,
@@ -165,7 +164,7 @@ function NotesWorkspace() {
   const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
   // Phones show one pane at a time: the list, or the open note
   const [phoneView, setPhoneView] = useState<"list" | "editor">(requestedNote || wantsNewNote ? "editor" : "list");
-  const [fetchedVaultNotes, setFetchedVaultNotes] = useState<NoteResponse[]>([]);
+  const allNotes = useNoteStore((state) => state.allNotes);
   const [isVaultLoading, setIsVaultLoading] = useState(false);
   const handledNewNoteQueryRef = useRef(false);
   const deletingNoteIdsRef = useRef<Set<number>>(new Set());
@@ -211,7 +210,7 @@ function NotesWorkspace() {
     setIsVaultLoading(true);
     try {
       // Every note, unfiltered: it feeds the Links and Backlinks panels, which the search box must not hide
-      setFetchedVaultNotes(await listAllNotes());
+      await useNoteStore.getState().refreshAllNotes();
     } finally {
       setIsVaultLoading(false);
     }
@@ -222,10 +221,10 @@ function NotesWorkspace() {
   }, [refreshVaultNotes]);
 
   const vaultNotes = useMemo(() => {
-    const byId = new Map(fetchedVaultNotes.map((note) => [note.id, note]));
+    const byId = new Map(allNotes.map((note) => [note.id, note]));
     notes.forEach((note) => byId.set(note.id, note));
     return Array.from(byId.values());
-  }, [fetchedVaultNotes, notes]);
+  }, [allNotes, notes]);
 
   const setDraftForSelectedNote = useCallback(
     (updater: (prev: DraftState) => DraftState) => {
@@ -328,11 +327,9 @@ function NotesWorkspace() {
 
     try {
       await deleteNoteById(noteId);
-      setFetchedVaultNotes((current) => current.filter((note) => note.id !== noteId));
       clearError();
       showTrashedToast("Note", async () => {
         await restoreFromTrash("notes", noteId);
-        useNoteStore.getState().vaultChanged();
         await refreshVaultNotes();
         await fetchNoteById(noteId);
       });

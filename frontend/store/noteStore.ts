@@ -65,10 +65,10 @@ interface NoteFilters {
 
 interface NoteState {
 	notes: NoteResponse[];
+	/** Every note, unfiltered: the sidebar tree and the Links and Backlinks panels share it */
+	allNotes: NoteResponse[];
 	total: number;
 	selectedNote: NoteResponse | null;
-	/** Bumped when notes change outside the list (a restore from the trash), so the sidebar tree reloads */
-	vaultRevision: number;
 	folders: NoteFolder[];
 	tags: NoteTag[];
 	filters: NoteFilters;
@@ -95,7 +95,7 @@ interface NoteState {
 	createFolder: (payload: FolderCreate) => Promise<NoteFolder>;
 	createTag: (payload: TagCreate) => Promise<NoteTag>;
 	setSelectedNote: (note: NoteResponse | null) => void;
-	vaultChanged: () => void;
+	refreshAllNotes: () => Promise<NoteResponse[]>;
 	setSearch: (search: string) => void;
 	setFolderFilter: (folderId: number | null) => void;
 	setTagFilter: (tagId: number | null) => void;
@@ -134,11 +134,16 @@ function buildListQuery(filters: NoteFilters, params: Partial<ListNotesParams> =
 	return query;
 }
 
+const replaceNote = (notes: NoteResponse[], changed: NoteResponse) =>
+	notes.map((note) => (note.id === changed.id ? changed : note));
+
+let allNotesLoad: Promise<NoteResponse[]> | null = null;
+
 export const useNoteStore = create<NoteState>((set, get) => ({
 	notes: [],
+	allNotes: [],
 	total: 0,
 	selectedNote: null,
-	vaultRevision: 0,
 	noteConflict: null,
 	folders: [],
 	tags: [],
@@ -162,7 +167,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			const query = buildListQuery(filters, params);
 			// The list has no paging controls, so it holds every match of the filters
 			const { search, folder_id, tag_id } = query;
-			const notes = await listAllNotes({ search, folder_id, tag_id });
+			const notes = search || folder_id || tag_id ? await listAllNotes({ search, folder_id, tag_id }) : await get().refreshAllNotes();
 			// A reply for filters the reader has since left is dropped; writing its folder back made two fetches flip the list forever
 			if (JSON.stringify(buildListQuery(get().filters, { skip: query.skip, limit: query.limit })) !== JSON.stringify(query)) return;
 
@@ -204,6 +209,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			const note = await createNoteRequest(payload);
 			set((state) => ({
 				notes: [note, ...state.notes],
+				allNotes: [note, ...state.allNotes],
 				total: state.total + 1,
 				selectedNote: note,
 				isSaving: false,
@@ -222,6 +228,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			const updated = await updateNoteRequest(id, payload);
 			set((state) => ({
 				notes: state.notes.map((note) => (note.id === id ? updated : note)),
+				allNotes: replaceNote(state.allNotes, updated),
 				selectedNote: state.selectedNote?.id === id ? updated : state.selectedNote,
 				isSaving: false,
 			}));
@@ -266,6 +273,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			set((state) => ({
 				noteConflict: null,
 				notes: state.notes.map((note) => (note.id === noteId ? latest : note)),
+				allNotes: replaceNote(state.allNotes, latest),
 				selectedNote: state.selectedNote?.id === noteId ? latest : state.selectedNote,
 			}));
 			return latest;
@@ -292,6 +300,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		const restored = await restoreNoteVersionRequest(id, version, known?.revision);
 		set((state) => ({
 			notes: state.notes.map((note) => (note.id === id ? restored : note)),
+			allNotes: replaceNote(state.allNotes, restored),
 			selectedNote: state.selectedNote?.id === id ? restored : state.selectedNote,
 		}));
 		return restored;
@@ -314,6 +323,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			await deleteNoteRequest(id);
 			set((state) => ({
 				notes: state.notes.filter((note) => note.id !== id),
+				allNotes: state.allNotes.filter((note) => note.id !== id),
 				total: Math.max(0, state.total - 1),
 				selectedNote: state.selectedNote?.id === id ? null : state.selectedNote,
 				isDeleting: false,
@@ -363,7 +373,18 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 		set({ selectedNote: note });
 	},
 
-	vaultChanged: () => set((state) => ({ vaultRevision: state.vaultRevision + 1 })),
+	refreshAllNotes: () => {
+		// The sidebar, the notes page and its list ask at the same moment; they share one load
+		allNotesLoad ??= listAllNotes()
+			.then((notes) => {
+				set({ allNotes: notes });
+				return notes;
+			})
+			.finally(() => {
+				allNotesLoad = null;
+			});
+		return allNotesLoad;
+	},
 
 	setSearch: (search) => {
 		set((state) => ({
@@ -421,6 +442,7 @@ onOfflineReplay((request, result) => {
 		// Take its revision, so the next save isn't mistaken for a stale one
 		useNoteStore.setState((state) => ({
 			notes: state.notes.map((note) => (note.id === noteId ? saved : note)),
+			allNotes: replaceNote(state.allNotes, saved),
 			selectedNote: state.selectedNote?.id === noteId ? saved : state.selectedNote,
 		}));
 	} else if (result.status === "conflict") {

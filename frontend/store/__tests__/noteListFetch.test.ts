@@ -40,4 +40,19 @@ describe("note list fetches", () => {
     expect(useNoteStore.getState().notes).toHaveLength(30);
     expect(useNoteStore.getState().total).toBe(30);
   });
+
+  it("share one load between the sidebar, the notes page and an unfiltered list", async () => {
+    useNoteStore.setState((state) => ({ filters: { ...state.filters, search: "", folderId: null, tagId: null } }));
+    listNotes.mockClear().mockResolvedValue(page(1, 2, 3));
+
+    await Promise.all([
+      useNoteStore.getState().refreshAllNotes(),
+      useNoteStore.getState().refreshAllNotes(),
+      useNoteStore.getState().fetchNotes(),
+    ]);
+
+    expect(listNotes).toHaveBeenCalledTimes(1);
+    expect(useNoteStore.getState().allNotes.map((note) => note.id)).toEqual([1, 2, 3]);
+    expect(useNoteStore.getState().notes.map((note) => note.id)).toEqual([1, 2, 3]);
+  });
 });
