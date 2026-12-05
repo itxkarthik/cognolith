@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Check, MoreHorizontal, Plus, Upload } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, MoreHorizontal, Plus, Upload } from "lucide-react";
 import { useMemo, useRef } from "react";
 
 import {
@@ -99,11 +99,25 @@ export function NoteListPane(props: NoteListPaneProps) {
   } = props;
   const importInput = useRef<HTMLInputElement>(null);
   const folder = folders.find((item) => item.id === selectedFolderId) ?? null;
+  // Back goes up one level: the parent folder, or all notes from a top-level folder
+  const parent = folder ? (folders.find((item) => item.id === folder.parent_folder_id) ?? null) : null;
   const sortedFolders = useMemo(() => [...folders].sort((a, b) => a.name.localeCompare(b.name)), [folders]);
 
   return (
     <section aria-label={`Notes in ${title}`} className={cn("flex min-w-0 flex-col", className)}>
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 pr-2">
+      <div className={cn("flex h-12 shrink-0 items-center gap-1 border-b border-border pr-2", folder ? "pl-2" : "pl-4")}>
+        {folder ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-mute"
+            aria-label={`Back to ${parent?.name ?? "All notes"}`}
+            title={`Back to ${parent?.name ?? "All notes"}`}
+            onClick={() => props.onSelectFolder(parent?.id ?? null)}
+          >
+            <ArrowLeft strokeWidth={1.75} aria-hidden="true" />
+          </Button>
+        ) : null}
         <h2 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{title}</h2>
         <Button variant="ghost" size="icon-sm" className="text-mute" aria-label="Today's note" title="Today's note" onClick={props.onOpenToday}>
           <CalendarDays strokeWidth={1.75} aria-hidden="true" />
