@@ -10,6 +10,7 @@ import type { ChatMessageResponse } from "@/types";
 
 import { RetrievalDiagnostics } from "./RetrievalDiagnostics";
 import { CitationChip, sourceCount } from "./SourceReference";
+import { BrandMark } from "@/components/shared/BrandMark";
 
 /** Message text with each [n] citation turned into a chip. */
 export function withCitations(content: string, onCite?: (id: number) => void): ReactNode[] {
@@ -61,9 +62,7 @@ export function ChatMessage({ message, userInitials, isStreaming = false, onRetr
           {userInitials}
         </span>
       ) : (
-        <span aria-hidden="true" className="grid size-[26px] shrink-0 place-items-center rounded-md bg-sage font-mono text-xs font-semibold text-on-sage">
-          C
-        </span>
+        <BrandMark size={26} />
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
         <span className="font-mono text-[11.5px] text-mute">{meta}</span>
