@@ -383,16 +383,11 @@ function NotesWorkspace() {
       fetchFolders(),
       fetchTags(),
       refreshVaultNotes(),
-      fetchNotes({
-        search: filters.search || undefined,
-        folder_id: filters.folderId ?? undefined,
-        tag_id: filters.tagId ?? undefined,
-        skip: 0,
-        limit: filters.limit,
-      }),
+      // The store's current filters, not this render's: a deleted folder has already been left
+      fetchNotes({ skip: 0 }),
     ]);
     if (selectedNoteId !== undefined) await fetchNoteById(selectedNoteId);
-  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, filters, refreshVaultNotes, selectedNoteId]);
+  }, [fetchFolders, fetchNoteById, fetchNotes, fetchTags, refreshVaultNotes, selectedNoteId]);
 
   const organize = useCallback(
     async (action: () => Promise<unknown>, fallback: string) => {

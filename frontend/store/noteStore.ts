@@ -157,6 +157,8 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 			const filters = get().filters;
 			const query = buildListQuery(filters, params);
 			const response = await listNotes(query);
+			// A reply for filters the reader has since left is dropped; writing its folder back made two fetches flip the list forever
+			if (JSON.stringify(buildListQuery(get().filters, { skip: query.skip, limit: query.limit })) !== JSON.stringify(query)) return;
 
 			set((state) => {
 				const selectedNoteStillExists = state.selectedNote
@@ -171,14 +173,7 @@ export const useNoteStore = create<NoteState>((set, get) => ({
 							? response.data.find((note) => note.id === state.selectedNote?.id) ?? null
 							: null,
 					isLoading: false,
-					filters: {
-						...state.filters,
-						search: query.search ?? "",
-						folderId: query.folder_id ?? null,
-						tagId: query.tag_id ?? null,
-						skip: query.skip ?? 0,
-						limit: query.limit ?? 24,
-					},
+					filters: { ...state.filters, skip: query.skip ?? 0, limit: query.limit ?? 24 },
 				};
 			});
 		} catch (error) {
