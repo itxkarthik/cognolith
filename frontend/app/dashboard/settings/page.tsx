@@ -183,7 +183,8 @@ function SettingsContent() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const requested = params.get("section");
+  // Google Drive sends the reader back with ?drive=<result>, which only the backup section shows
+  const requested = params.get("section") ?? (params.get("drive") ? "backup" : null);
   const section: SectionId = SECTIONS.some((item) => item.id === requested) ? (requested as SectionId) : "profile";
   const [sectionsOpen, setSectionsOpen] = useState(true);
   const title = SECTIONS.find((item) => item.id === section)!.label;

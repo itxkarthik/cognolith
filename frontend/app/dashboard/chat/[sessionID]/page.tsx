@@ -99,7 +99,8 @@ export default function ChatSessionPage() {
     if (!pendingAsk || askedRef.current || !activeSession || isSendingMessage) return;
     askedRef.current = true;
     router.replace(`/dashboard/chat/${sessionId}`);
-    void sendMessage(sessionId, pendingAsk, undefined, askedNote);
+    // The store already shows the error on the page
+    sendMessage(sessionId, pendingAsk, undefined, askedNote).catch(() => undefined);
   }, [activeSession, askedNote, isSendingMessage, pendingAsk, router, sendMessage, sessionId]);
 
   useEffect(() => {

@@ -266,7 +266,7 @@ function GraphPageContent() {
       <h2 className="flex-1 truncate text-[13.5px] font-semibold">{selected ? selected.label : "Details"}</h2>
       {selected && selected.kind !== "tag" ? (
         <Link
-          href={selected.kind === "note" ? `/dashboard/notes?note=${selected.id}` : "/dashboard/documents"}
+          href={selected.kind === "note" ? `/dashboard/notes?note=${selected.id}` : `/dashboard/documents/${selected.id}`}
           className="whitespace-nowrap font-mono text-[11.5px] text-sage hover:underline"
         >
           Open →
