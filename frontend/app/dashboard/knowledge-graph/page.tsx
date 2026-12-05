@@ -1,22 +1,39 @@
 "use client";
 
-import { Info, Link2, PanelLeft, PanelRight, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Info, Link2, PanelLeft, PanelRight, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { GraphControls } from "@/components/features/knowledge-graph/GraphControls";
-import { GraphView } from "@/components/features/knowledge-graph/GraphView";
+import { GraphView, KindDot } from "@/components/features/knowledge-graph/GraphView";
 import { PagePanel } from "@/components/layout/PagePanel";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { GraphProvider, useGraph } from "@/context/GraphContext";
-import { createNoteLink, fetchFullGraph, fetchNoteGraph, rebuildGraphFromWikiLinks } from "@/lib/api/graph";
+import { type GraphFilters, GraphProvider, useGraph } from "@/context/GraphContext";
+import { createNoteLink, fetchFullGraph, fetchLinkSuggestions, type LinkSuggestion, rebuildGraphFromWikiLinks } from "@/lib/api/graph";
+import { buildCanvas, type EdgeKind, type NodeKind, nodeKey } from "@/lib/graphCanvas";
+
+type Canvas = ReturnType<typeof buildCanvas>;
 import { cn } from "@/lib/utils/cn";
 import { relativeTime } from "@/lib/utils/dates";
 
-const LINK_LABEL: Record<string, string> = { referenced: "wikilink", related: "related", parent: "parent", child: "child" };
+const LINK_LABEL: Record<EdgeKind, string> = {
+  referenced: "wikilink",
+  related: "related",
+  parent: "parent",
+  child: "child",
+  mention: "mention",
+  tag: "tag",
+};
 const heading = "font-mono text-[11px] font-medium tracking-[0.02em] text-mute";
+const ALL: GraphFilters = {
+  kinds: new Set<NodeKind>(["note", "document", "tag"]),
+  linkTypes: new Set(["related", "referenced", "parent", "child"]),
+  unlinkedOnly: false,
+  showArchived: true,
+  depth: "all",
+};
 
 // Tailwind needs whole class names, so each pane combination is spelled out
 const COLUMNS = {
@@ -26,28 +43,81 @@ const COLUMNS = {
   none: "min-[1200px]:grid-cols-1",
 };
 
-/** Links, connections and the "connect to" form for the selected note. */
-function NodeDetails({ onLinked }: { onLinked: () => void }) {
-  const { graphData, selectedNodeId, setSelectedNodeId } = useGraph();
+/** Notes that mention the selected note's title, each with a button that links it. Keyed by note, so it starts fresh per note. */
+function SuggestedLinks({ noteId, title, onLinked }: { noteId: number; title: string; onLinked: () => void }) {
+  const [suggestions, setSuggestions] = useState<LinkSuggestion[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [linking, setLinking] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLinkSuggestions(noteId)
+      .then((found) => !cancelled && setSuggestions(found))
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [noteId]);
+
+  const link = async (sourceId: number) => {
+    setLinking(sourceId);
+    try {
+      await createNoteLink(sourceId, noteId, "related");
+      setSuggestions((current) => current?.filter((suggestion) => suggestion.id !== sourceId) ?? null);
+      onLinked();
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The notes could not be linked.");
+    } finally {
+      setLinking(null);
+    }
+  };
+
+  if (failed) return <p className="text-mute">Suggestions could not be loaded.</p>;
+  if (suggestions === null) return <p className="text-mute">Looking for mentions…</p>;
+  if (suggestions.length === 0) return <p className="text-mute">No unlinked mentions.</p>;
+  return suggestions.map((suggestion) => (
+    <div key={suggestion.id} className="flex items-start gap-2">
+      <p className="flex-1 leading-5">
+        <span className="font-medium">{suggestion.title || "Untitled"}</span> <span className="text-mute">mentions &ldquo;{title}&rdquo;</span>
+      </p>
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-6"
+        aria-label={`Link ${suggestion.title || "Untitled"}`}
+        disabled={linking !== null}
+        onClick={() => void link(suggestion.id)}
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+    </div>
+  ));
+}
+
+/** Type, connections and link actions for the selected note, document or tag. */
+function NodeDetails({ full, onLinked }: { full: Canvas | null; onLinked: () => void }) {
+  const { graphData, selectedKey, setSelectedKey } = useGraph();
   const [target, setTarget] = useState("");
   const [isLinking, setIsLinking] = useState(false);
-  const node = graphData?.nodes.find((item) => item.id === selectedNodeId) ?? null;
+  const node = full?.nodes.find((item) => item.key === selectedKey) ?? null;
 
-  if (!graphData || !node) {
-    return <p className="px-4 py-3.5 text-mute">Select a note in the graph to see its links.</p>;
+  if (!graphData || !full || !node) {
+    return <p className="px-4 py-3.5 text-mute">Select a node in the graph to see its links.</p>;
   }
 
-  const edges = graphData.edges.filter((edge) => edge.source_note_id === node.id || edge.target_note_id === node.id);
-  const outgoing = edges.filter((edge) => edge.source_note_id === node.id).length;
-  const byId = new Map(graphData.nodes.map((item) => [item.id, item]));
-  // One row per connected note, even when it links both ways
-  const connected = new Map<number, Set<string>>();
+  const byKey = new Map(full.nodes.map((item) => [item.key, item]));
+  const edges = full.edges.filter((edge) => edge.source === node.key || edge.target === node.key);
+  const outgoing = edges.filter((edge) => edge.source === node.key && edge.kind !== "mention" && edge.kind !== "tag").length;
+  const noteLinks = edges.filter((edge) => edge.kind !== "mention" && edge.kind !== "tag").length;
+  // One row per connected node, even when it links both ways
+  const connected = new Map<string, Set<string>>();
   for (const edge of edges) {
-    const otherId = edge.source_note_id === node.id ? edge.target_note_id : edge.source_note_id;
-    connected.set(otherId, (connected.get(otherId) ?? new Set()).add(LINK_LABEL[edge.link_type]));
+    const other = edge.source === node.key ? edge.target : edge.source;
+    connected.set(other, (connected.get(other) ?? new Set()).add(LINK_LABEL[edge.kind]));
   }
-  const linkedIds = new Set(connected.keys());
-  const targets = graphData.nodes.filter((item) => item.id !== node.id && !linkedIds.has(item.id));
+  const note = node.kind === "note" ? graphData.nodes.find((item) => item.id === node.id) : undefined;
+  const document = node.kind === "document" ? graphData.documents?.find((item) => item.id === node.id) : undefined;
+  const targets = graphData.nodes.filter((item) => item.id !== node.id && !connected.has(nodeKey("note", item.id)));
 
   const connect = async () => {
     setIsLinking(true);
@@ -66,76 +136,98 @@ function NodeDetails({ onLinked }: { onLinked: () => void }) {
     <>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b border-border px-4 py-3.5 [&_dd]:text-right">
         <dt className="text-mute">Type</dt>
-        <dd>{["Note", node.is_pinned && "pinned", node.is_archived && "archived"].filter(Boolean).join(" · ")}</dd>
-        <dt className="text-mute">Links</dt>
-        <dd className="font-mono">
-          {outgoing} out · {edges.length - outgoing} in
+        <dd>
+          {note
+            ? ["Note", note.is_pinned && "pinned", note.is_archived && "archived"].filter(Boolean).join(" · ")
+            : document
+              ? `Document · ${document.file_type}`
+              : `Tag · ${connected.size} ${connected.size === 1 ? "note" : "notes"}`}
         </dd>
-        <dt className="text-mute">Updated</dt>
-        <dd className="font-mono">{relativeTime(node.updated_at)}</dd>
+        {note ? (
+          <>
+            <dt className="text-mute">Links</dt>
+            <dd className="font-mono">
+              {outgoing} out · {noteLinks - outgoing} in
+            </dd>
+            <dt className="text-mute">Updated</dt>
+            <dd className="font-mono">{relativeTime(note.updated_at)}</dd>
+          </>
+        ) : null}
       </dl>
 
       <div className="flex flex-col gap-1 border-b border-border px-4 py-3.5">
         <h3 className={cn(heading, "mb-1")}>CONNECTED</h3>
         {connected.size === 0 ? <p className="text-mute">No links yet.</p> : null}
-        {[...connected].map(([otherId, labels]) => (
-          <button
-            key={otherId}
-            type="button"
-            onClick={() => setSelectedNodeId(otherId)}
-            className="-mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 text-left hover:bg-subtle"
-          >
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-sage" />
-            <span className="flex-1 truncate">{byId.get(otherId)?.title || "Untitled"}</span>
-            <span className="font-mono text-[11px] text-mute">{[...labels].join(" · ")}</span>
-          </button>
-        ))}
+        {[...connected].map(([otherKey, labels]) => {
+          const other = byKey.get(otherKey);
+          return (
+            <button
+              key={otherKey}
+              type="button"
+              onClick={() => setSelectedKey(otherKey)}
+              className="-mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 text-left hover:bg-subtle"
+            >
+              <KindDot kind={other?.kind ?? "note"} />
+              <span className="flex-1 truncate">{other?.label ?? "Untitled"}</span>
+              <span className="font-mono text-[11px] text-mute">{[...labels].join(" · ")}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <form
-        className="flex flex-col gap-2 px-4 py-3.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (target && !isLinking) void connect();
-        }}
-      >
-        <label htmlFor="graph-link-target" className={heading}>
-          LINK TO ANOTHER NOTE
-        </label>
-        <div className="flex gap-2">
-          <select
-            id="graph-link-target"
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            disabled={targets.length === 0}
-            className="h-8 min-w-0 flex-1 rounded-md border border-input bg-field px-2 outline-none focus-visible:border-sage"
+      {note ? (
+        <>
+          <div className="flex flex-col gap-2 border-b border-border px-4 py-3.5">
+            <h3 className={heading}>SUGGESTED LINK</h3>
+            <SuggestedLinks key={note.id} noteId={note.id} title={note.title || "Untitled"} onLinked={onLinked} />
+          </div>
+
+          <form
+            className="flex flex-col gap-2 px-4 py-3.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (target && !isLinking) void connect();
+            }}
           >
-            <option value="">{targets.length ? "Choose a note" : "Every note is linked"}</option>
-            {targets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title || "Untitled"}
-              </option>
-            ))}
-          </select>
-          <Button type="submit" variant="outline" size="sm" disabled={!target || isLinking}>
-            <Link2 aria-hidden="true" />
-            Link
-          </Button>
-        </div>
-      </form>
+            <label htmlFor="graph-link-target" className={heading}>
+              LINK TO ANOTHER NOTE
+            </label>
+            <div className="flex gap-2">
+              <select
+                id="graph-link-target"
+                value={target}
+                onChange={(event) => setTarget(event.target.value)}
+                disabled={targets.length === 0}
+                className="h-8 min-w-0 flex-1 rounded-md border border-input bg-field px-2 outline-none focus-visible:border-sage"
+              >
+                <option value="">{targets.length ? "Choose a note" : "Every note is linked"}</option>
+                {targets.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title || "Untitled"}
+                  </option>
+                ))}
+              </select>
+              <Button type="submit" variant="outline" size="sm" disabled={!target || isLinking}>
+                <Link2 aria-hidden="true" />
+                Link
+              </Button>
+            </div>
+          </form>
+        </>
+      ) : null}
     </>
   );
 }
 
 function GraphPageContent() {
-  const { setGraphData, setIsLoading, setError, setSelectedNodeId, graphData, selectedNodeId, visibleNodes, filteredEdges, isLoading } = useGraph();
-  const [scope, setScope] = useState<"full" | "local">("full");
+  const { graphData, setGraphData, setIsLoading, setError, setSelectedKey, selectedKey, canvas, isLoading } = useGraph();
+  // Every node and edge regardless of filters, so details cover a node the filters hide
+  const full = useMemo(() => (graphData ? buildCanvas(graphData, ALL, null) : null), [graphData]);
   const [reloadToken, setReloadToken] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [sheet, setSheet] = useState<"filters" | "details" | null>(null);
   const [find, setFind] = useState("");
-  const focusId = scope === "local" ? selectedNodeId : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +236,7 @@ function GraphPageContent() {
     (async () => {
       try {
         await rebuildGraphFromWikiLinks();
-        const data = focusId !== null ? await fetchNoteGraph(focusId) : await fetchFullGraph();
+        const data = await fetchFullGraph();
         if (!cancelled) setGraphData(data);
       } catch (caught) {
         if (!cancelled) setError(caught instanceof Error ? caught.message : "The graph could not be loaded.");
@@ -155,9 +247,9 @@ function GraphPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [focusId, reloadToken, setError, setGraphData, setIsLoading]);
+  }, [reloadToken, setError, setGraphData, setIsLoading]);
 
-  const selected = graphData?.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const selected = full?.nodes.find((node) => node.key === selectedKey) ?? null;
   const openDetailsOnSmallScreens = useCallback(() => {
     if (!window.matchMedia("(min-width: 900px)").matches) setSheet("details");
   }, []);
@@ -165,21 +257,24 @@ function GraphPageContent() {
   const findNode = () => {
     const query = find.trim().toLowerCase();
     if (!query) return;
-    const match = visibleNodes.find((node) => node.title.toLowerCase().includes(query));
+    const match = canvas.nodes.find((node) => node.label.toLowerCase().includes(query));
     if (!match) {
-      toast.error("No note in the graph matches.");
+      toast.error("Nothing in the graph matches.");
       return;
     }
-    setSelectedNodeId(match.id);
+    setSelectedKey(match.key);
     openDetailsOnSmallScreens();
   };
 
   const detailsHeader = (
     <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
-      {selected ? <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-sage" /> : null}
-      <h2 className="flex-1 truncate text-[13.5px] font-semibold">{selected ? selected.title || "Untitled" : "Details"}</h2>
-      {selected ? (
-        <Link href={`/dashboard/notes?note=${selected.id}`} className="whitespace-nowrap font-mono text-[11.5px] text-sage hover:underline">
+      {selected ? <KindDot kind={selected.kind} /> : null}
+      <h2 className="flex-1 truncate text-[13.5px] font-semibold">{selected ? selected.label : "Details"}</h2>
+      {selected && selected.kind !== "tag" ? (
+        <Link
+          href={selected.kind === "note" ? `/dashboard/notes?note=${selected.id}` : "/dashboard/documents"}
+          className="whitespace-nowrap font-mono text-[11.5px] text-sage hover:underline"
+        >
           Open →
         </Link>
       ) : null}
@@ -204,7 +299,7 @@ function GraphPageContent() {
         </Button>
         <h1 className="pl-0.5 pr-2 text-[13px] font-semibold">Graph</h1>
         <span className="pr-2 font-mono text-[11.5px] text-mute max-sm:hidden">
-          {visibleNodes.length} {visibleNodes.length === 1 ? "note" : "notes"} · {filteredEdges.length} {filteredEdges.length === 1 ? "link" : "links"}
+          {canvas.nodes.length} {canvas.nodes.length === 1 ? "node" : "nodes"} · {canvas.edges.length} {canvas.edges.length === 1 ? "link" : "links"}
         </span>
       </div>
       <div className="flex-1" />
@@ -217,14 +312,14 @@ function GraphPageContent() {
         }}
       >
         <label htmlFor="graph-find" className="sr-only">
-          Find a note
+          Find a note, document or tag
         </label>
         <input
           id="graph-find"
           type="search"
           value={find}
           onChange={(event) => setFind(event.target.value)}
-          placeholder="Find a note"
+          placeholder="Find"
           className="h-7 w-28 min-w-0 bg-transparent px-2 text-[13px] outline-none placeholder:text-mute sm:w-40"
         />
         <Button
@@ -243,7 +338,7 @@ function GraphPageContent() {
           variant="ghost"
           size="icon"
           className="hidden size-7 min-[900px]:inline-flex"
-          aria-label={detailsOpen ? "Hide note details" : "Show note details"}
+          aria-label={detailsOpen ? "Hide details" : "Show details"}
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen((open) => !open)}
         >
@@ -254,7 +349,7 @@ function GraphPageContent() {
           variant="ghost"
           size="icon"
           className="size-7 min-[900px]:hidden"
-          aria-label="Note details"
+          aria-label="Details"
           disabled={!selected}
           onClick={() => setSheet("details")}
         >
@@ -273,32 +368,27 @@ function GraphPageContent() {
           COLUMNS[filtersOpen && detailsOpen ? "both" : filtersOpen ? "filters" : detailsOpen ? "details" : "none"]
         )}
       >
-        <GraphControls
-          scope={scope}
-          onScopeChange={setScope}
-          canFocus={selectedNodeId !== null}
-          className={cn("hidden", filtersOpen && "min-[1200px]:flex")}
-        />
+        <GraphControls className={cn("hidden", filtersOpen && "min-[1200px]:flex")} />
         <GraphView header={header} onNodeClick={openDetailsOnSmallScreens} />
-        <aside aria-label="Note details" className={cn("hidden min-h-0 flex-col overflow-y-auto border-l border-border", detailsOpen && "min-[900px]:flex")}>
+        <aside aria-label="Details" className={cn("hidden min-h-0 flex-col overflow-y-auto border-l border-border", detailsOpen && "min-[900px]:flex")}>
           {detailsHeader}
-          <NodeDetails onLinked={() => setReloadToken((value) => value + 1)} />
+          <NodeDetails full={full} onLinked={() => setReloadToken((value) => value + 1)} />
         </aside>
       </div>
 
       <Drawer open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         <DrawerContent>
           <DrawerHeader className="sr-only">
-            <DrawerTitle>{sheet === "filters" ? "Filters" : "Note details"}</DrawerTitle>
-            <DrawerDescription>{sheet === "filters" ? "Choose which links and notes the graph shows." : "Links for the selected note."}</DrawerDescription>
+            <DrawerTitle>{sheet === "filters" ? "Filters" : "Details"}</DrawerTitle>
+            <DrawerDescription>{sheet === "filters" ? "Choose what the graph shows." : "Links for the selected node."}</DrawerDescription>
           </DrawerHeader>
           <div className="flex max-h-[70dvh] flex-col overflow-y-auto pb-4">
             {sheet === "filters" ? (
-              <GraphControls scope={scope} onScopeChange={setScope} canFocus={selectedNodeId !== null} className="flex border-r-0" />
+              <GraphControls className="flex border-r-0" />
             ) : (
               <>
                 {detailsHeader}
-                <NodeDetails onLinked={() => setReloadToken((value) => value + 1)} />
+                <NodeDetails full={full} onLinked={() => setReloadToken((value) => value + 1)} />
               </>
             )}
           </div>

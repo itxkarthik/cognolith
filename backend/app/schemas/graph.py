@@ -45,10 +45,39 @@ class GraphResponse(BaseModel):
     center_node_id: int | None = None  # For focused graph views
 
 
+class GraphDocumentNode(BaseModel):
+    id: int
+    title: str
+    file_type: str
+
+
+class GraphTagNode(BaseModel):
+    id: int
+    name: str
+
+
+class GraphMembership(BaseModel):
+    """A note attached to a document (its linked document) or to a tag."""
+
+    note_id: int
+    target_id: int
+
+
+class LinkSuggestion(BaseModel):
+    """A note that mentions the given note's title without linking to it."""
+
+    id: int
+    title: str
+
+
 class GraphAllResponse(BaseModel):
     """Response for full knowledge graph with pagination."""
 
     nodes: list[GraphNodeResponse]
     edges: list[NoteLinkResponse]
+    documents: list[GraphDocumentNode] = []
+    tags: list[GraphTagNode] = []
+    note_documents: list[GraphMembership] = []
+    note_tags: list[GraphMembership] = []
     cursor: str | None = None
     has_more: bool

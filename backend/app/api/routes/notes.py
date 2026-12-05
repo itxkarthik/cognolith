@@ -7,7 +7,16 @@ from app.api.deps import CurrentUser, SessionDep
 from app.models.note import Notes
 from app.models.user import Message
 from app.schemas.error import StandardErrorResponse
-from app.schemas.graph import GraphAllResponse, GraphNodeResponse, GraphResponse, NoteLinkResponse
+from app.schemas.graph import (
+    GraphAllResponse,
+    GraphDocumentNode,
+    GraphMembership,
+    GraphNodeResponse,
+    GraphResponse,
+    GraphTagNode,
+    LinkSuggestion,
+    NoteLinkResponse,
+)
 from app.schemas.note import (
     DailyNoteRequest,
     DailyNoteSettings,
@@ -42,6 +51,7 @@ from app.services.note_service import (
     delete_note_link,
     delete_tag,
     get_full_user_graph,
+    get_graph_attachments,
     get_note_by_id,
     get_note_graph,
     get_note_version,
@@ -54,6 +64,7 @@ from app.services.note_service import (
     restore_note_version,
     save_note_version,
     soft_delete_note,
+    suggest_links,
     update_folder,
     update_note,
     update_tag,
@@ -622,8 +633,34 @@ def get_full_graph_endpoint(
     node_responses = [GraphNodeResponse.model_validate(node) for node in nodes]
     edge_responses = [NoteLinkResponse.model_validate(edge) for edge in edges]
 
+    documents, tags, note_documents, note_tags = get_graph_attachments(
+        session=session, current_user=current_user, notes=nodes
+    )
+
     has_more = len(nodes) == limit
-    return GraphAllResponse(nodes=node_responses, edges=edge_responses, has_more=has_more)
+    return GraphAllResponse(
+        nodes=node_responses,
+        edges=edge_responses,
+        documents=[GraphDocumentNode(id=d.id or 0, title=d.title, file_type=d.file_type) for d in documents],
+        tags=[GraphTagNode(id=tag.id, name=tag.name) for tag in tags],
+        note_documents=[GraphMembership(note_id=n, target_id=d) for n, d in note_documents],
+        note_tags=[GraphMembership(note_id=n, target_id=tag) for n, tag in note_tags],
+        has_more=has_more,
+    )
+
+
+@router.get(
+    path="/{note_id}/link-suggestions",
+    response_model=list[LinkSuggestion],
+    responses={
+        401: {"model": StandardErrorResponse, "description": "Authentication required"},
+        404: {"model": StandardErrorResponse, "description": "Note not found"},
+    },
+)
+def link_suggestions_endpoint(*, session: SessionDep, current_user: CurrentUser, note_id: int) -> Any:
+    """Notes that mention this note's title without linking to it."""
+    notes = suggest_links(session=session, current_user=current_user, note_id=note_id)
+    return [LinkSuggestion(id=note.id or 0, title=note.title) for note in notes]
 
 
 @router.post(

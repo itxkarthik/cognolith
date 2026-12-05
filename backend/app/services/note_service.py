@@ -990,6 +990,69 @@ def get_full_user_graph(
     return list(nodes), list(edges)
 
 
+def get_graph_attachments(
+    *, session: Session, current_user: User, notes: list[Notes], limit: int = 500
+) -> tuple[list[Document], list[NoteTags], list[tuple[int, int]], list[tuple[int, int]]]:
+    """The user's documents and the tags on `notes`, with (note, document) and (note, tag) pairs."""
+    documents = list(
+        session.exec(
+            select(Document)
+            .where(Document.user_id == current_user.id, col(Document.is_deleted).is_not(True))
+            .order_by(col(Document.updated_at).desc())
+            .limit(limit)
+        ).all()
+    )
+    document_ids = {document.id for document in documents}
+    note_documents = [
+        (note.id, note.linked_document_id)
+        for note in notes
+        if note.id is not None
+        and note.linked_document_id is not None
+        and note.linked_document_id in document_ids
+    ]
+    note_ids = [note.id for note in notes if note.id is not None]
+    rows: list[tuple[int, NoteTags]] = (
+        list(
+            session.exec(
+                select(NoteTagRelations.note_id, NoteTags)
+                .join(NoteTags, col(NoteTags.id) == col(NoteTagRelations.tag_id))
+                .where(col(NoteTagRelations.note_id).in_(note_ids), NoteTags.user_id == current_user.id)
+            ).all()
+        )
+        if note_ids
+        else []
+    )
+    tags = list({tag.id: tag for _, tag in rows}.values())
+    note_tags = [(note_id, tag.id) for note_id, tag in rows]
+    return documents, tags, note_documents, note_tags
+
+
+def suggest_links(*, session: Session, current_user: User, note_id: int, limit: int = 3) -> list[Notes]:
+    """Notes whose text mentions this note's title but that aren't linked to it either way."""
+    note = get_note_by_id(session=session, current_user=current_user, note_id=note_id)
+    title = note.title.strip()
+    # A very short title would match half the workspace
+    if len(title) < 3:
+        return []
+    linked = select(NoteLinks.source_note_id).where(NoteLinks.target_note_id == note_id).union(
+        select(NoteLinks.target_note_id).where(NoteLinks.source_note_id == note_id)
+    )
+    return list(
+        session.exec(
+            select(Notes)
+            .where(
+                Notes.user_id == current_user.id,
+                col(Notes.is_deleted).is_not(True),
+                col(Notes.id) != note_id,
+                col(Notes.id).not_in(linked),
+                contains_ignoring_case(Notes.content, title),
+            )
+            .order_by(col(Notes.updated_at).desc())
+            .limit(limit)
+        ).all()
+    )
+
+
 def create_note_link(
     *,
     session: Session,
