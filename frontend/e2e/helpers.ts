@@ -32,7 +32,7 @@ export async function waitForOtp(request: APIRequestContext, email: string): Pro
 export async function registerAndVerify(page: Page, request: APIRequestContext, email = uniqueEmail()): Promise<string> {
   await page.goto("/auth/register");
   await page.getByLabel("Full name").fill("Cognolith E2E");
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill(testPassword);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/auth\/verify-email/);

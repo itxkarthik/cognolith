@@ -4,7 +4,7 @@ import { registerAndVerify } from "./helpers";
 
 test("registers through Mailpit and opens the authenticated workspace", async ({ page, request }) => {
   await registerAndVerify(page, request);
-  await expect(page.getByRole("heading", { name: "Welcome back, Cognolith." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening)$/ })).toBeVisible();
   await page.goto("/dashboard/notes");
   await expect(page).toHaveURL(/\/dashboard\/notes/);
   await page.goto("/dashboard/documents");
