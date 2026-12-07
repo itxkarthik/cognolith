@@ -28,7 +28,7 @@ from app.schemas.note import (
     TagCreate,
     TagUpdate,
 )
-from app.utils.sanitization import strip_all_html
+from app.utils.sanitization import sanitize_html, strip_all_html
 from app.utils.search import contains_ignoring_case
 from app.utils.text_processing import (
     create_content_preview,
@@ -71,7 +71,9 @@ def create_note(*, session: Session, current_user: User, payload: NoteCreate) ->
     )
 
     clean_content = (
-        payload.content if payload.content_type == "html" else normalize_markdown(payload.content)
+        sanitize_html(payload.content)
+        if payload.content_type == "html"
+        else normalize_markdown(payload.content)
     )
     preview_source = (
         strip_all_html(clean_content)
@@ -282,7 +284,11 @@ def update_note(
             continue
         if field_name == "content" and value is not None:
             resolved_content_type = update_data.get("content_type", note.content_type)
-            cleaned = value if resolved_content_type == "html" else normalize_markdown(value)
+            cleaned = (
+                sanitize_html(value)
+                if resolved_content_type == "html"
+                else normalize_markdown(value)
+            )
             preview_source = (
                 strip_all_html(cleaned)
                 if resolved_content_type == "html"

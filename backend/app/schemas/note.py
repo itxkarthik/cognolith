@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.utils.sanitization import sanitize_html, sanitize_plain_text
+from app.utils.sanitization import sanitize_plain_text
 from app.utils.validators import validate_no_sql_injection, validate_no_xss
 
 
@@ -198,10 +198,9 @@ class NoteCreate(BaseModel):
     @field_validator("content", mode="before")
     @classmethod
     def sanitize_required_content(cls, value: str) -> str:
-        # For HTML content, check for XSS patterns first
         validate_no_xss(value)
-        # Then sanitize HTML
-        return sanitize_html(value)
+        # Sanitized in the service, which knows the content type: HTML escaping corrupts Markdown
+        return value
 
     @field_validator("keywords", mode="before")
     @classmethod
@@ -246,7 +245,8 @@ class NoteUpdate(BaseModel):
         if value is None:
             return value
         validate_no_xss(value)
-        return sanitize_html(value)
+        # Sanitized in the service, which knows the content type: HTML escaping corrupts Markdown
+        return value
 
     @field_validator("keywords", mode="before")
     @classmethod

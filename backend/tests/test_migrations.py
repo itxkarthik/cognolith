@@ -44,7 +44,11 @@ def _alembic_config() -> Config:
 def test_embedding_tables_is_the_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config())
 
-    assert script.get_current_head() == "0025_reset_codes_own_row"
+    assert script.get_current_head() == "0026_unescape_markdown_notes"
+    assert (
+        script.get_revision("0026_unescape_markdown_notes").down_revision
+        == "0025_reset_codes_own_row"
+    )
     assert (
         script.get_revision("0025_reset_codes_own_row").down_revision
         == "0024_sessions_and_two_factor"
@@ -846,3 +850,57 @@ def test_daily_notes_migration_adds_and_removes_the_settings_columns() -> None:
     with engine.begin() as connection:
         assert list(connection.execute(query).scalars()) == []
     command.upgrade(config, "head")
+
+
+def test_escaped_markdown_notes_are_restored() -> None:
+    config = _alembic_config()
+    SQLModel.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    command.upgrade(config, "0025_reset_codes_own_row")
+    escaped = "&gt; quote\n\na &lt; b &amp;&amp; c, typed &amp;lt;"
+    with engine.begin() as connection:
+        _insert_user(connection, "unescape@example.com")
+        user_id = connection.execute(text("SELECT id FROM users")).scalar_one()
+        ids = {}
+        for content_type in ("markdown", "html"):
+            ids[content_type] = connection.execute(
+                text(
+                    """
+                    INSERT INTO notes (
+                        created_at, updated_at, portable_id, user_id, title, content,
+                        content_preview, content_type, ai_generated, is_favorite, is_archived,
+                        is_pinned, version, is_public, is_locked, is_deleted,
+                        last_accessed_at, last_edited_at
+                    ) VALUES (
+                        NOW(), NOW(), gen_random_uuid(), :user_id, :type, :content, :content,
+                        :type, false, false, false, false, 1, false, false, false, NOW(), NOW()
+                    ) RETURNING id
+                    """
+                ),
+                {"user_id": user_id, "type": content_type, "content": escaped},
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO note_versions (note_id, version, title, content, created_at) "
+                    "VALUES (:id, 1, 'v1', :content, NOW())"
+                ),
+                {"id": ids[content_type], "content": escaped},
+            )
+
+    command.upgrade(config, "head")
+
+    restored = "> quote\n\na < b && c, typed &lt;"
+    with engine.begin() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT n.content_type, n.content, n.content_preview, v.content "
+                "FROM notes AS n JOIN note_versions AS v ON v.note_id = n.id"
+            )
+        ).all()
+        assert {row[0]: tuple(row[1:]) for row in rows} == {
+            "markdown": (restored, restored, restored),
+            "html": (escaped, escaped, escaped),
+        }
+        connection.execute(text("DELETE FROM users"))
+
