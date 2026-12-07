@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { groupSessions } from "@/components/features/chat/ChatList";
 import { withCitations } from "@/components/features/chat/ChatMessage";
+import { CitationChip } from "@/components/features/chat/SourceReference";
 import type { ChatSessionSummary } from "@/types";
 
 const session = (id: number, lastMessageAt: string, isPinned = false) =>
@@ -38,4 +39,12 @@ describe("withCitations", () => {
     expect(chips).toHaveLength(2);
     expect(parts.filter((part) => typeof part === "string").join("")).toBe("Book the flight , then the hotel . See [[Trip plans]].");
   });
+
+  it("renders **bold** and `code` instead of showing the markers", () => {
+    const parts = withCitations("1. **Idempotent writes** keyed by `event_id` [1].");
+    const elements = parts.filter(isValidElement);
+    expect(elements.map((element) => element.type)).toEqual(["strong", "code", CitationChip]);
+    expect(parts.filter((part) => typeof part === "string").join("")).toBe("1.  keyed by  .");
+  });
 });
+

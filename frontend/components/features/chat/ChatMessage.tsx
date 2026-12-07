@@ -12,9 +12,18 @@ import { RetrievalDiagnostics } from "./RetrievalDiagnostics";
 import { CitationChip, sourceCount } from "./SourceReference";
 import { BrandMark } from "@/components/shared/BrandMark";
 
-/** Message text with each [n] citation turned into a chip. */
+/**
+ * Message text with **bold**, `code` and each [n] citation turned into a chip.
+ * shortcut: inline Markdown only; lists and code fences stay as plain text, add a Markdown renderer if answers need them.
+ */
 export function withCitations(content: string, onCite?: (id: number) => void): ReactNode[] {
-  return content.split(/(\[\d{1,3}\])/g).map((part, index) => {
+  return content.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,3}\])/g).map((part, index) => {
+    if (/^\*\*[^*\n]+\*\*$/.test(part)) {
+      return <strong key={index} className="font-semibold">{withCitations(part.slice(2, -2), onCite)}</strong>;
+    }
+    if (/^`[^`\n]+`$/.test(part)) {
+      return <code key={index} className="rounded bg-subtle px-1 py-px font-mono text-[13px]">{part.slice(1, -1)}</code>;
+    }
     const match = /^\[(\d{1,3})\]$/.exec(part);
     if (!match) return part;
     const id = Number(match[1]);
