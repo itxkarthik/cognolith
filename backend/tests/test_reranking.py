@@ -205,3 +205,35 @@ def test_plural_query_terms_match_singular_source_terms() -> None:
     )
 
     assert ranked[0].source_key == "note:1"
+
+
+def test_a_source_named_by_its_title_is_kept_just_below_the_threshold() -> None:
+    rfc = _candidate(
+        "note:1",
+        title="RFC-012: Atlas event pipeline",
+        content="Exactly-once effects for billing consumers through idempotent writes.",
+        score=0.697,
+    )
+    unrelated = _candidate("note:2", title="Atlas launch checklist", content="Dashboards.", score=0.646)
+
+    ranked = rerank_candidates(
+        query="According to RFC-012, how does Atlas avoid double-charging when a billing consumer crashes?",
+        candidates=[rfc, unrelated],
+        similarity_threshold=0.70,
+        limit=5,
+    )
+
+    # "Atlas" alone names one word of the checklist's three, so it stays out
+    assert [item.source_key for item in ranked] == ["note:1"]
+
+
+def test_a_named_title_still_needs_some_similarity() -> None:
+    ranked = rerank_candidates(
+        query="What does RFC-012 say about Atlas?",
+        candidates=[_candidate("note:1", title="RFC-012: Atlas event pipeline", content="x", score=0.40)],
+        similarity_threshold=0.70,
+        limit=5,
+    )
+
+    assert ranked == []
+

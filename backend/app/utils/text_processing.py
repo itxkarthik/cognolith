@@ -26,8 +26,13 @@ def markdown_to_plain_text(content: str) -> str:
     text = re.sub(r"`([^`]+)`", r"\1", text)
     text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"[*_~]", "", text)
+    text = re.sub(r"^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+(?:\[[ xX]\]\s+)?", "", text, flags=re.MULTILINE)
+    # Tables: drop the |---| row, and turn cell borders into spaces
+    # [ \t] not \s: \s matches newlines and would swallow the paragraph breaks around a table
+    text = re.sub(r"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*(?:\n|$)", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$", "", text, flags=re.MULTILINE).replace("|", " ")
+    # Emphasis markers only; an underscore inside a word (customer_id) stays
+    text = re.sub(r"\*\*|__|~~|(?<![\w*])[*_](?=\S)|(?<=\S)[*_](?![\w*])", "", text)
     return clean_text(text)
 
 

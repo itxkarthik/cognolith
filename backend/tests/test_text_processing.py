@@ -23,3 +23,21 @@ def test_markdown_to_plain_text_uses_wiki_link_alias() -> None:
     assert markdown_to_plain_text(content) == (
         "Topic\n\nRead the research note and compare results."
     )
+
+
+def test_markdown_to_plain_text_drops_tables_tasks_and_emphasis_marks() -> None:
+    content = (
+        "| Strategy | Read consistency |\n| --- | :---: |\n| Quorum | tunable |\n\n"
+        "- [x] Ship **RFC-012**\n- [ ] Index _customer_id_ and order_id\n\n~~old~~ plan"
+    )
+
+    assert markdown_to_plain_text(content) == (
+        "Strategy Read consistency\nQuorum tunable\n"
+        "Ship RFC-012\nIndex customer_id and order_id\n\nold plan"
+    )
+
+
+def test_markdown_to_plain_text_keeps_paragraph_breaks_around_a_table() -> None:
+    content = "Intro\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nNext"
+
+    assert markdown_to_plain_text(content) == "Intro\n\na b\n1 2\n\nNext"

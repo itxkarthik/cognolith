@@ -118,6 +118,13 @@ def _coverage(query_terms: set[str], value: str) -> float:
     return len(query_terms.intersection(normalized_terms(value))) / len(query_terms)
 
 
+def _names_title(query_terms: set[str], title: str) -> bool:
+    """The question names this source: it holds most of the title's words, and at least two."""
+    title_terms = normalized_terms(title)
+    shared = len(title_terms & query_terms)
+    return shared >= 2 and shared * 2 >= len(title_terms)
+
+
 def _phrase_match(query: str, title: str, content: str) -> float:
     normalized_query = " ".join(_TOKEN_PATTERN.findall(query.casefold()))
     if len(normalized_query.split()) < 2:
@@ -146,7 +153,8 @@ def rerank_candidates(
         lexical_score = max(candidate.lexical_score, content_coverage, phrase_match)
         semantic_match = vector_score >= similarity_threshold
         lexical_match = candidate.exact_match or (lexical_score >= 0.60 and vector_score >= 0.50)
-        if not semantic_match and not lexical_match:
+        named_match = _names_title(query_terms, candidate.title) and vector_score >= 0.50
+        if not semantic_match and not lexical_match and not named_match:
             continue
 
         title_coverage = _coverage(query_terms, candidate.title)
