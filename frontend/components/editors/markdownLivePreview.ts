@@ -1,6 +1,6 @@
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { type Extension, type Range } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 function buildDecorations(view: EditorView): DecorationSet {
@@ -33,6 +33,10 @@ function buildDecorations(view: EditorView): DecorationSet {
       else if (node.name === "Emphasis") decorations.push(Decoration.mark({ class: "cm-live-emphasis" }).range(node.from, node.to));
       else if (node.name === "InlineCode") decorations.push(Decoration.mark({ class: "cm-live-code" }).range(node.from, node.to));
       else if (node.name === "Link") decorations.push(Decoration.mark({ class: "cm-live-link" }).range(node.from, node.to));
+      else if (node.name === "TaskMarker") {
+        const done = /x/i.test(view.state.sliceDoc(node.from, node.to));
+        decorations.push(Decoration.mark({ class: done ? "cm-live-task cm-live-task-done" : "cm-live-task" }).range(node.from, node.to));
+      }
     },
   });
 
@@ -49,6 +53,87 @@ function buildDecorations(view: EditorView): DecorationSet {
   }
   return Decoration.set(decorations, true);
 }
+
+/** Rows of a GitHub table, without its |---| delimiter row. */
+export function tableRows(source: string): string[][] {
+  // shortcut: a pipe escaped as \| inside a cell splits it; switch to the parse tree's TableCell nodes if that matters
+  return source
+    .split("\n")
+    .filter((_, index) => index !== 1)
+    .map((line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim()));
+}
+
+type CellPart = { tag: "strong" | "code" | "span" | null; className?: string; text: string };
+
+/** A cell's text split into plain runs and the **bold**, `code` and [[links]] the editor draws. */
+export function cellParts(text: string): CellPart[] {
+  return text
+    .split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\[[^\[\]\n]+?\]\])/)
+    .filter(Boolean)
+    .map((part) =>
+      /^\*\*.+\*\*$/.test(part)
+        ? { tag: "strong", className: "cm-live-strong", text: part.slice(2, -2) }
+        : /^`.+`$/.test(part)
+          ? { tag: "code", className: "cm-live-code", text: part.slice(1, -1) }
+          : /^\[\[.+\]\]$/.test(part)
+            ? { tag: "span", className: "cm-live-wikilink", text: part.slice(2, -2) }
+            : { tag: null, text: part }
+    );
+}
+
+class TableWidget extends WidgetType {
+  constructor(readonly source: string) { super(); }
+  eq(other: TableWidget) { return other.source === this.source; }
+  toDOM() {
+    const table = document.createElement("table");
+    table.className = "cm-live-table";
+    tableRows(this.source).forEach((cells, rowIndex) => {
+      const row = table.insertRow();
+      cells.forEach((text) => {
+        const cell = document.createElement(rowIndex === 0 ? "th" : "td");
+        for (const part of cellParts(text)) {
+          if (!part.tag) {
+            cell.append(part.text);
+            continue;
+          }
+          const element = document.createElement(part.tag);
+          element.className = part.className ?? "";
+          element.textContent = part.text;
+          cell.append(element);
+        }
+        row.append(cell);
+      });
+    });
+    return table;
+  }
+  // Clicks go to the editor, which puts the cursor in the table and shows its Markdown
+  ignoreEvent() { return false; }
+}
+
+/** Tables drawn as tables, except the one the cursor is in. Block widgets must come from a state field. */
+export function tableDecorations(state: EditorState): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name !== "Table") return;
+      const from = state.doc.lineAt(node.from).from;
+      const to = state.doc.lineAt(node.to).to;
+      const editing = state.selection.ranges.some((range) => range.from <= to && range.to >= from);
+      if (!editing) ranges.push(Decoration.replace({ widget: new TableWidget(state.sliceDoc(from, to)), block: true }).range(from, to));
+      return false;
+    },
+  });
+  return Decoration.set(ranges);
+}
+
+const tables = StateField.define<DecorationSet>({
+  create: tableDecorations,
+  update(value, transaction) {
+    const reparsed = syntaxTree(transaction.state) !== syntaxTree(transaction.startState);
+    return transaction.docChanged || transaction.selection || reparsed ? tableDecorations(transaction.state) : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 const livePreview = ViewPlugin.fromClass(class {
   decorations: DecorationSet;
@@ -76,6 +161,11 @@ const theme = EditorView.theme({
   ".cm-live-code": { backgroundColor: "var(--panel)", border: "1px solid var(--border)", borderRadius: "4px", padding: "1px 4px", fontFamily: "var(--font-mono)", fontSize: "12.5px" },
   ".cm-live-link": { color: "var(--sage)", textDecoration: "underline", textUnderlineOffset: "3px" },
   ".cm-live-wikilink": { color: "var(--sage)", textDecoration: "underline dotted", textUnderlineOffset: "3px" },
+  ".cm-live-task": { fontFamily: "var(--font-mono)", fontSize: "12.5px", color: "var(--mute)" },
+  ".cm-live-task-done": { color: "var(--sage)" },
+  ".cm-live-table": { borderCollapse: "collapse", margin: "4px 0 8px", fontSize: "0.92em" },
+  ".cm-live-table th, .cm-live-table td": { border: "1px solid var(--border)", padding: "4px 10px", textAlign: "left", verticalAlign: "top" },
+  ".cm-live-table th": { fontWeight: "600", backgroundColor: "var(--panel)" },
 });
 
 const highlighting = HighlightStyle.define([
@@ -84,4 +174,4 @@ const highlighting = HighlightStyle.define([
   { tag: tags.link, textDecoration: "underline" }, { tag: tags.meta, color: "var(--mute)" },
 ]);
 
-export const markdownLivePreview: Extension = [livePreview, theme, syntaxHighlighting(highlighting)];
+export const markdownLivePreview: Extension = [livePreview, tables, theme, syntaxHighlighting(highlighting)];

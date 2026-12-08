@@ -14,6 +14,11 @@ describe("markdown note helpers", () => {
     );
   });
 
+  it("leaves a Markdown note's HTML samples alone", () => {
+    const note = "Embed it:\n\n```html\n<div class=\"card\"><b>Hi</b></div>\n```\n\na < b > c";
+    expect(ensureMarkdown(note, "markdown")).toBe(note);
+  });
+
   it("extracts headings with source offsets", () => {
     expect(extractMarkdownHeadings("# One\n\nText\n\n## Two")).toEqual([
       { id: "heading-0", title: "One", level: 1, offset: 0 },

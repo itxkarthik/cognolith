@@ -195,22 +195,22 @@ test("connects Drive, backs up, restores, and disconnects", async ({ page, reque
   browserErrors.length = 0;
   const polls = await installBackupApi(page);
 
-  await page.goto("/dashboard/settings");
-  await expect(page.getByText("Google Drive backup", { exact: true })).toBeVisible();
+  // Settings opens one section at a time; the theme lives under Appearance
+  await page.goto("/dashboard/settings?section=appearance");
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.goto("/dashboard/settings?section=backup");
+  await expect(page.getByRole("region", { name: "Google Drive backup" })).toBeVisible();
   await expect(page.getByText("Not connected", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect Google Drive" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect(page.getByText("Google Drive backup", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Connect Google Drive" })).toBeVisible();
-
   await page.getByRole("button", { name: "Connect Google Drive" }).click();
-  await expect(page).toHaveURL(/\/dashboard\/settings$/);
+  await expect(page).toHaveURL(/\/dashboard\/settings\?section=backup$/);
   await expect(page.getByText("Google Drive is connected. Daily backups are now enabled.")).toBeVisible();
   await expect(page.getByText(googleEmail, { exact: true })).toBeVisible();
   await expect(page.getByText("4 available", { exact: true })).toBeVisible();
-  await expect(page.getByText("App 0.1.0", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/· App 0\.1\.0 ·/).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Back up now" }).click();
   await expect(page.getByText("Preparing backup", { exact: true })).toBeVisible();
@@ -218,9 +218,9 @@ test("connects Drive, backs up, restores, and disconnects", async ({ page, reque
   await expect(page.getByText("Workspace backup completed.", { exact: true })).toBeVisible();
   await expect(page.getByText("5 available", { exact: true })).toBeVisible();
   expect(polls.backupPolls()).toBeGreaterThan(0);
-  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(5);
+  await expect(page.getByRole("button", { name: "Restore", exact: true })).toHaveCount(5);
 
-  await page.getByRole("button", { name: "Restore" }).first().click();
+  await page.getByRole("button", { name: "Restore", exact: true }).first().click();
   const restoreDialog = page.getByRole("dialog");
   await expect(
     restoreDialog.getByRole("heading", { name: "Replace workspace from backup" }),

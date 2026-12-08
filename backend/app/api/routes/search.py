@@ -15,7 +15,7 @@ from app.models.document import Document
 from app.models.note import Notes
 from app.schemas.error import StandardErrorResponse
 from app.schemas.search import SearchResponse, SearchResultItem
-from app.utils.text_processing import create_content_preview
+from app.utils.text_processing import create_content_preview, markdown_to_plain_text
 
 router = APIRouter(prefix="/search", tags=["search"])
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ def _chat_results_from_hits(
             id=hit.session_id,
             entity_type="chat",
             title=hit.session_title or "Chat session",
-            snippet=create_content_preview(hit.content, max_length=180),
+            snippet=create_content_preview(markdown_to_plain_text(hit.content), max_length=180),
             score=hit.score,
             created_at=hit.created_at,
             updated_at=hit.updated_at,
@@ -169,7 +169,7 @@ def unified_search(
                         id=document_id,
                         entity_type="document",
                         title=document.title,
-                        snippet=create_content_preview(content, max_length=180),
+                        snippet=create_content_preview(markdown_to_plain_text(content), max_length=180),
                         score=score,
                         created_at=document.created_at,
                         updated_at=document.updated_at,
@@ -220,7 +220,7 @@ def unified_search(
                         id=note_id,
                         entity_type="note",
                         title=note.title,
-                        snippet=create_content_preview(content, max_length=180),
+                        snippet=create_content_preview(markdown_to_plain_text(content), max_length=180),
                         score=score,
                         created_at=note.created_at,
                         updated_at=note.updated_at,

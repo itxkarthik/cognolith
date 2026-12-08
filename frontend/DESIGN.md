@@ -38,7 +38,7 @@ Geist for text, Geist Mono for meta. Base is 13–13.5px with 20px line height.
 - Panes: list / content / details. Details appear at the `wide:` breakpoint (1100px); below it they open in a `Drawer`.
 - Phones: bottom tab bar. Full-height pages use `h-[calc(100dvh-6.5rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-1rem-2px)]` so content clears the bar.
 - Reading columns: 700–760px. Settings and support: 720px. Auth: 360px.
-- Controls are 32px tall in the app and 38px on auth pages.
+- Controls are 30px tall in the app and 38px on auth pages.
 
 ## Components
 

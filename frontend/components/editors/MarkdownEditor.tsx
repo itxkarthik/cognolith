@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import {
   drawSelection,
@@ -59,7 +59,8 @@ export function MarkdownEditor({ value, onChange, editable = true, className }: 
       state: EditorState.create({
         doc: initialValueRef.current,
         extensions: [
-          markdown(),
+          // GitHub-flavoured: tables and task lists; the plain parser read [x] as a link
+          markdown({ base: markdownLanguage }),
           history(),
           drawSelection(),
           EditorView.lineWrapping,
