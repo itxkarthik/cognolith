@@ -3,7 +3,7 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
-import { tableDecorations, tableRows } from "@/components/editors/markdownLivePreview";
+import { cellParts, tableDecorations, tableRows } from "@/components/editors/markdownLivePreview";
 
 const TABLE = "| Algorithm | Used by |\n| --- | --- |\n| Raft | etcd, Consul |";
 const doc = `Intro\n\n${TABLE}\n\n- [x] Done\n- [ ] Open`;
@@ -38,4 +38,16 @@ describe("markdown live preview", () => {
       ["Raft", "etcd, Consul"],
     ]);
   });
+
+  it("splits a cell into plain text and the bold, code and links the editor draws", () => {
+    expect(cellParts("**Raft** via `etcd`, see [[Raft leader election]] <b>x</b>")).toEqual([
+      { tag: "strong", className: "cm-live-strong", text: "Raft" },
+      { tag: null, text: " via " },
+      { tag: "code", className: "cm-live-code", text: "etcd" },
+      { tag: null, text: ", see " },
+      { tag: "span", className: "cm-live-wikilink", text: "Raft leader election" },
+      { tag: null, text: " <b>x</b>" },
+    ]);
+  });
 });
+

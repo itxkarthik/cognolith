@@ -1,3 +1,5 @@
+import time
+
 from app.utils.text_processing import (
     extract_wiki_link_titles,
     markdown_to_plain_text,
@@ -41,3 +43,18 @@ def test_markdown_to_plain_text_keeps_paragraph_breaks_around_a_table() -> None:
     content = "Intro\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nNext"
 
     assert markdown_to_plain_text(content) == "Intro\n\na b\n1 2\n\nNext"
+
+
+def test_markdown_to_plain_text_keeps_the_code_of_a_fenced_block() -> None:
+    content = "Run this:\n```bash\ndocker compose up -d\n```\nThen open `localhost`."
+
+    assert (
+        markdown_to_plain_text(content) == "Run this:\ndocker compose up -d\n\nThen open localhost."
+    )
+
+
+def test_markdown_to_plain_text_is_fast_on_long_runs_of_tabs() -> None:
+    started = time.perf_counter()
+    markdown_to_plain_text("a" + "\t" * 200_000 + "b |")
+
+    assert time.perf_counter() - started < 1.0

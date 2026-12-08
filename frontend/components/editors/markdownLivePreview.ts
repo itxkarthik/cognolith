@@ -63,6 +63,24 @@ export function tableRows(source: string): string[][] {
     .map((line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim()));
 }
 
+type CellPart = { tag: "strong" | "code" | "span" | null; className?: string; text: string };
+
+/** A cell's text split into plain runs and the **bold**, `code` and [[links]] the editor draws. */
+export function cellParts(text: string): CellPart[] {
+  return text
+    .split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\[[^\[\]\n]+?\]\])/)
+    .filter(Boolean)
+    .map((part) =>
+      /^\*\*.+\*\*$/.test(part)
+        ? { tag: "strong", className: "cm-live-strong", text: part.slice(2, -2) }
+        : /^`.+`$/.test(part)
+          ? { tag: "code", className: "cm-live-code", text: part.slice(1, -1) }
+          : /^\[\[.+\]\]$/.test(part)
+            ? { tag: "span", className: "cm-live-wikilink", text: part.slice(2, -2) }
+            : { tag: null, text: part }
+    );
+}
+
 class TableWidget extends WidgetType {
   constructor(readonly source: string) { super(); }
   eq(other: TableWidget) { return other.source === this.source; }
@@ -73,7 +91,16 @@ class TableWidget extends WidgetType {
       const row = table.insertRow();
       cells.forEach((text) => {
         const cell = document.createElement(rowIndex === 0 ? "th" : "td");
-        cell.textContent = text;
+        for (const part of cellParts(text)) {
+          if (!part.tag) {
+            cell.append(part.text);
+            continue;
+          }
+          const element = document.createElement(part.tag);
+          element.className = part.className ?? "";
+          element.textContent = part.text;
+          cell.append(element);
+        }
         row.append(cell);
       });
     });

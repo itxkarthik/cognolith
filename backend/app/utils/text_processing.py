@@ -18,19 +18,47 @@ def normalize_markdown(content: str) -> str:
     return normalized.strip()
 
 
+_TABLE_DELIMITER_CHARS = frozenset("|:- \t")
+
+
+def _unfence_code(text: str) -> str:
+    """Keep a fenced block's code and drop its ``` lines, so a snippet of a code-only answer is not empty."""
+    parts = text.split("```")
+    closed = len(parts) if len(parts) % 2 else len(parts) - 1
+    for index in range(1, closed, 2):
+        info, newline, code = parts[index].partition("\n")
+        parts[index] = code if newline else info
+    return "".join(parts)
+
+
+def _strip_table_syntax(text: str) -> str:
+    """Drop a table's |---| row and turn its cell borders into spaces.
+
+    A loop over lines, not a regex: the regex took quadratic time on long runs of tabs.
+    """
+    lines: list[str] = []
+    for line in text.split("\n"):
+        stripped = line.strip(" \t")
+        if "---" in stripped and set(stripped) <= _TABLE_DELIMITER_CHARS:
+            continue
+        if stripped.startswith("|") or stripped.endswith("|"):
+            line = stripped.strip("|").strip(" \t")
+        lines.append(line.replace("|", " "))
+    return "\n".join(lines)
+
+
 def markdown_to_plain_text(content: str) -> str:
     """Create readable preview text from the Markdown constructs used by notes."""
     text = normalize_markdown(content)
     text = WIKI_LINK_PATTERN.sub(lambda match: _wiki_link_label(match.group(1)), text)
-    text = re.sub(r"```[\s\S]*?```", " ", text)
+    text = _unfence_code(text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
     text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+(?:\[[ xX]\]\s+)?", "", text, flags=re.MULTILINE)
-    # Tables: drop the |---| row, and turn cell borders into spaces
-    # [ \t] not \s: \s matches newlines and would swallow the paragraph breaks around a table
-    text = re.sub(r"^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*(?:\n|$)", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$", "", text, flags=re.MULTILINE).replace("|", " ")
+    text = re.sub(
+        r"^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+(?:\[[ xX]\]\s+)?", "", text, flags=re.MULTILINE
+    )
+    text = _strip_table_syntax(text)
     # Emphasis markers only; an underscore inside a word (customer_id) stays
     text = re.sub(r"\*\*|__|~~|(?<![\w*])[*_](?=\S)|(?<=\S)[*_](?![\w*])", "", text)
     return clean_text(text)

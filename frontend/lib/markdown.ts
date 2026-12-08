@@ -33,9 +33,9 @@ export function htmlToMarkdown(content: string): string {
 }
 
 export function ensureMarkdown(content: string, contentType?: string): string {
-  return contentType === "html" || /<\/?[a-z][\s\S]*>/i.test(content)
-    ? htmlToMarkdown(content)
-    : content;
+  // Trust a stated type: a Markdown note may hold HTML in a code sample, which converting would strip
+  const isHtml = contentType ? contentType === "html" : /<\/?[a-z][\s\S]*>/i.test(content);
+  return isHtml ? htmlToMarkdown(content) : content;
 }
 
 export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
