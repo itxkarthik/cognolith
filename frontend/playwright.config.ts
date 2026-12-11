@@ -8,8 +8,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   workers: 1,
+  // CI: annotations on the PR, plus a blob per shard that the workflow merges into one report
   reporter: process.env.CI
-    ? [["line"], ["html", { open: "never" }]]
+    ? [["github"], ["line"], ["blob"]]
     : [["list"], ["html", { open: "never" }]],
   use: {
     baseURL,

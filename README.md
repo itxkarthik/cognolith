@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/itxkarthik/cognolith/actions/workflows/quality.yml"><img src="https://github.com/itxkarthik/cognolith/actions/workflows/quality.yml/badge.svg?branch=main" alt="Quality checks" /></a>
+  <a href="https://github.com/itxkarthik/cognolith/actions/workflows/e2e.yml"><img src="https://github.com/itxkarthik/cognolith/actions/workflows/e2e.yml/badge.svg?branch=main" alt="End-to-end tests" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
   <img src="https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/FastAPI-Python%203.12-009688?logo=fastapi&logoColor=white" alt="FastAPI on Python 3.12" />
@@ -223,7 +224,7 @@ Schema changes go through Alembic; see [.docs/database-migrations.md](.docs/data
 | Frontend lint and types | `pnpm --dir frontend lint` and `pnpm --dir frontend type-check` |
 | Backend tests | `python -m pytest -q tests` (from `backend/`; needs PostgreSQL with pgvector, see below) |
 | Backend lint and types | `ruff check backend` and `basedpyright backend` (from the repository root) |
-| End-to-end (Playwright) | `pnpm --dir frontend run test:e2e` against a running stack |
+| End-to-end (Playwright) | `scripts/e2e-stack.sh up`, then `pnpm --dir frontend run test:e2e` |
 
 The backend tests create a scratch database, `knowledge_assistant_test`, on any PostgreSQL server with the pgvector extension, selected through the `POSTGRES_*` variables. A throwaway container is the quickest route:
 
@@ -236,7 +237,7 @@ docker rm -f cognolith-test-pg
 
 CI runs the same suite on Linux. A few backup tests rely on POSIX file semantics (replacing open files, creating symlinks) and fail when run natively on Windows; run them in the backend image instead.
 
-For end-to-end tests, install the browsers once with `pnpm --dir frontend run test:e2e:install`, start the stack with `docker compose --profile ai up --build -d`, then run the suite. What runs in CI is described in [.docs/ci.md](.docs/ci.md).
+For end-to-end tests, install the browsers once with `pnpm --dir frontend run test:e2e:install`, then start the stack with `scripts/e2e-stack.sh up`. It builds the images, pulls the Ollama models and waits until the app can answer. Run the suite, and finish with `scripts/e2e-stack.sh down`. CI uses the same script; see [.docs/ci.md](.docs/ci.md).
 
 ## Project structure
 
@@ -274,7 +275,7 @@ For end-to-end tests, install the browsers once with `pnpm --dir frontend run te
 | [Google Drive backups](.docs/google-drive-backups.md) | OAuth setup, what a snapshot contains, schedule, restore, troubleshooting |
 | [Database migrations](.docs/database-migrations.md) | Applying, creating and rolling back Alembic migrations |
 | [Self-hosted deployment](.docs/deployment.md) | Production Compose, smoke checks, scaling, backups, releases |
-| [Continuous integration](.docs/ci.md) | Quality, full-stack and release workflows |
+| [Continuous integration](.docs/ci.md) | Quality, end-to-end and release workflows |
 
 ## Contributing
 
