@@ -2,6 +2,10 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 import { registerAndVerify } from "./helpers";
 
+// Production builds register a service worker that fetches /api/ requests itself, and
+// page.route cannot intercept those, so the mocked Drive API would never be reached
+test.use({ serviceWorkers: "block" });
+
 type OperationStatus = "pending" | "completed";
 type OperationKind = "snapshot" | "restore";
 

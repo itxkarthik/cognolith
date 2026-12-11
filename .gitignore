@@ -14,6 +14,10 @@
 /coverage
 /frontend/playwright-report/
 /frontend/test-results/
+/frontend/blob-report/
+# end-to-end stack: cached Ollama models and service logs
+/.e2e/
+/e2e-logs/
 /output/playwright/
 
 # next.js

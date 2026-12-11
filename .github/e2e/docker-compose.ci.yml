@@ -1,0 +1,20 @@
+# CI-only additions to docker-compose.yml for the end-to-end workflow, applied through
+# COMPOSE_FILE=docker-compose.yml:.github/e2e/docker-compose.ci.yml. Paths are relative to the
+# repository root (the directory of the first compose file).
+services:
+  backend:
+    build:
+      # GitHub Actions cache; a cache outage only slows the build down
+      cache_from: ["type=gha,scope=e2e-backend"]
+      cache_to: ["type=gha,mode=max,scope=e2e-backend,ignore-error=true"]
+
+  frontend:
+    build:
+      cache_from: ["type=gha,scope=e2e-frontend"]
+      cache_to: ["type=gha,mode=max,scope=e2e-frontend,ignore-error=true"]
+
+  ollama:
+    volumes:
+      # Models in a plain directory, so actions/cache can keep them between runs. Only the models:
+      # /root/.ollama also holds a root-only private key that the cache step could not read.
+      - ./.e2e/ollama-models:/root/.ollama/models

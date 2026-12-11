@@ -1,0 +1,194 @@
+name: End-to-end
+
+# The whole stack on GitHub-hosted runners: PostgreSQL, Mailpit, backend, frontend and real
+# Ollama models, driven by Playwright on desktop and mobile Chromium in parallel.
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md", ".docs/**", "LICENSE"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", ".docs/**", "LICENSE"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a PR replaces its running suite. Pushes to main get a group per commit, so a
+  # quick run of merges never cancels a waiting run and every commit on main is tested.
+  group: e2e-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  COMPOSE_FILE: docker-compose.yml:.github/e2e/docker-compose.ci.yml
+  ENVIRONMENT: local
+  SECRET_KEY: ci-only-secret-key-that-is-long-and-random-enough
+  POSTGRES_PASSWORD: cognolith-ci-postgres
+  OLLAMA_CHAT_MODEL: llama3.2:1b
+  OLLAMA_EMBEDDING_MODEL: nomic-embed-text
+  E2E_BASE_URL: http://localhost:8080
+  MAILPIT_URL: http://127.0.0.1:8025
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chromium, mobile-chromium]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Ollama image, models, app images and browsers outgrow the runner's free disk
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.11.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Read Playwright version
+        id: playwright
+        run: echo "version=$(pnpm --dir frontend exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      # Caches are restored here and saved as soon as they are filled, not at the end of the job:
+      # actions/cache only saves when the whole job passes, so failing runs would re-download them
+      - name: Restore Playwright browsers
+        id: browsers
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Skips the download when the browser came from the cache; always installs its system libraries
+      - name: Install Chromium
+        run: pnpm --dir frontend exec playwright install --with-deps chromium
+      - name: Save Playwright browsers
+        if: steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.browsers.outputs.cache-primary-key }}
+
+      - name: Restore Ollama models
+        id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: .e2e/ollama-models
+          key: ollama-${{ env.OLLAMA_CHAT_MODEL }}-${{ env.OLLAMA_EMBEDDING_MODEL }}-v1
+
+      - uses: docker/setup-buildx-action@v3
+      # Lets the compose builds read and write the GitHub Actions cache (type=gha)
+      # Third-party and handed the Actions cache token on fork PRs: pinned to a commit (v4.1.0)
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+
+      - name: Start stack
+        run: bash scripts/e2e-stack.sh up
+      # The stack is up only once both models are pulled
+      - name: Save Ollama models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .e2e/ollama-models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+
+      - name: Run Playwright (${{ matrix.project }})
+        run: pnpm --dir frontend exec playwright test --project=${{ matrix.project }}
+        env:
+          # One file per shard, so the merged report keeps both
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.project }}.zip
+
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          # Re-running failed jobs uploads the same name again
+          overwrite: true
+          name: blob-report-${{ matrix.project }}
+          path: frontend/blob-report
+          retention-days: 7
+
+      - name: Stop stack
+        if: always()
+        run: bash scripts/e2e-stack.sh down
+        env:
+          E2E_LOG_DIR: e2e-logs
+      - name: Upload service logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          # Re-running failed jobs uploads the same name again
+          overwrite: true
+          name: service-logs-${{ matrix.project }}
+          path: e2e-logs
+          retention-days: 7
+
+  report:
+    name: e2e report
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.11.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        # Finding no artifacts is handled below, not an error here
+        continue-on-error: true
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+
+      # Skipped when no test job got as far as Playwright (the stack failed to start): their own
+      # logs show why, and merging nothing would only add an unrelated error
+      - name: Check for results
+        id: results
+        run: echo "found=$(compgen -G 'all-blob-reports/*.zip' >/dev/null && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # One HTML report with traces, screenshots and videos for every failure, across both shards
+      - name: Merge reports
+        if: steps.results.outputs.found == 'true'
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: results.json
+        run: pnpm exec playwright merge-reports --reporter=html,json ../all-blob-reports
+
+      - name: Upload HTML report
+        if: steps.results.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          # Re-running failed jobs uploads the same name again
+          overwrite: true
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 14
+
+      - name: Write summary
+        if: steps.results.outputs.found == 'true'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "### End-to-end results"
+            echo
+            jq -r '.stats | "| Passed | Flaky | Failed | Skipped | Duration |\n| ---: | ---: | ---: | ---: | ---: |\n| \(.expected) | \(.flaky) | \(.unexpected) | \(.skipped) | \(.duration / 1000 | floor)s |"' frontend/results.json
+            echo
+            jq -r '[.. | objects | select(has("specs")) | .specs[] | select(.ok | not) | "- \(.file): \(.title)"] | if length > 0 then "**Failed:**\n" + join("\n") else empty end' frontend/results.json
+            echo
+            echo "Traces, screenshots and videos: the \`playwright-report\` artifact on [this run]($RUN_URL)."
+          } >> "$GITHUB_STEP_SUMMARY"
