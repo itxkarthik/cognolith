@@ -58,7 +58,17 @@ frontend_ready() {
 
 case "${1:-}" in
   up)
-    "${compose[@]}" up --build --detach
+    # Docker Hub sometimes answers a pull with a 5xx; it passes on a later try. Starting again is
+    # safe, since compose keeps what is already up. A real build error fails all three tries.
+    for attempt in 1 2 3; do
+      "${compose[@]}" up --build --detach && break
+      if ((attempt == 3)); then
+        echo "::error::Starting the stack failed three times"
+        exit 1
+      fi
+      echo "::warning::Starting the stack failed (attempt ${attempt} of 3); retrying in $((attempt * 30))s"
+      sleep $((attempt * 30))
+    done
     wait_for "${MODEL_TIMEOUT:-1800}" "Ollama models" models_pulled
     wait_for 300 "backend with models" backend_ready
     wait_for 300 "frontend" frontend_ready

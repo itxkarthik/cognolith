@@ -178,6 +178,8 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        # Stop at the first failed pull, so the exit code reports either model failing
+        set -e
         ollama pull "$${OLLAMA_CHAT_MODEL}"
         ollama pull "$${OLLAMA_EMBEDDING_MODEL}"
     restart: "no"
