@@ -27,7 +27,7 @@ env:
   POSTGRES_PASSWORD: cognolith-ci-postgres
   OLLAMA_CHAT_MODEL: llama3.2:1b
   OLLAMA_EMBEDDING_MODEL: nomic-embed-text
-  E2E_BASE_URL: http://127.0.0.1:8080
+  E2E_BASE_URL: http://localhost:8080
   MAILPIT_URL: http://127.0.0.1:8025
 
 jobs:

@@ -12,7 +12,7 @@
 set -euo pipefail
 
 backend_url="${BACKEND_URL:-http://127.0.0.1:3000}"
-frontend_url="${E2E_BASE_URL:-http://127.0.0.1:8080}"
+frontend_url="${E2E_BASE_URL:-http://localhost:8080}"
 log_dir="${E2E_LOG_DIR:-.e2e/logs}"
 compose=(docker compose --profile ai)
 
