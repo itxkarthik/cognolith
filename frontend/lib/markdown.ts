@@ -6,36 +6,58 @@ export interface MarkdownHeading {
 }
 
 export function htmlToMarkdown(content: string): string {
-  const markdown = content
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "# $1\n\n")
-    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "## $1\n\n")
-    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, "### $1\n\n")
-    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, value: string) =>
-      `${stripHtml(value).split("\n").map((line) => `> ${line}`).join("\n")}\n\n`
-    )
-    .replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, "```\n$1\n```\n\n")
-    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
-    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
-    .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
-    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, "- $1\n")
-    .replace(/<\/?(?:ul|ol)[^>]*>/gi, "\n")
-    .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, "$1\n\n")
-    .replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "[$2]($1)");
-  return stripTags(markdown)
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    // Last, so "&amp;lt;" stays the text "&lt;" instead of becoming "<"
-    .replace(/&amp;/gi, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  // The browser's parser, not regexes: linear on any input, and the parsed document is inert (no scripts, no loads)
+  const body = new DOMParser().parseFromString(content, "text/html").body;
+  return nodeToMarkdown(body).replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// Below this depth only the text is kept, so absurdly nested HTML can't overflow the stack
+const MAX_DEPTH = 100;
+
+function nodeToMarkdown(node: Node, depth = 0): string {
+  if (node.nodeType === Node.TEXT_NODE || depth > MAX_DEPTH) return node.textContent ?? "";
+  if (!(node instanceof Element)) return "";
+  const inner = () => Array.from(node.childNodes, (child) => nodeToMarkdown(child, depth + 1)).join("");
+  const tag = node.tagName.toLowerCase();
+  if (/^h[1-6]$/.test(tag)) return `${"#".repeat(Number(tag[1]))} ${inner().trim()}\n\n`;
+  switch (tag) {
+    case "script":
+    case "style":
+    case "template":
+      return "";
+    case "br":
+      return "\n";
+    case "p":
+      return `${inner()}\n\n`;
+    case "blockquote":
+      return `${inner().trim().split("\n").map((line) => `> ${line}`).join("\n")}\n\n`;
+    case "pre":
+      return `\`\`\`\n${node.textContent ?? ""}\n\`\`\`\n\n`;
+    case "code":
+      return `\`${node.textContent ?? ""}\``;
+    case "strong":
+    case "b":
+      return `**${inner()}**`;
+    case "em":
+    case "i":
+      return `*${inner()}*`;
+    case "li":
+      return `- ${inner().trim()}\n`;
+    case "ul":
+    case "ol":
+      return `\n${inner()}\n`;
+    case "a": {
+      const href = node.getAttribute("href");
+      return href ? `[${inner()}](${href})` : inner();
+    }
+    default:
+      return inner();
+  }
 }
 
 export function ensureMarkdown(content: string, contentType?: string): string {
   // Trust a stated type: a Markdown note may hold HTML in a code sample, which converting would strip
-  const isHtml = contentType ? contentType === "html" : /<\/?[a-z][\s\S]*>/i.test(content);
+  const isHtml = contentType ? contentType === "html" : /<\/?[a-z][^<>]*>/i.test(content);
   return isHtml ? htmlToMarkdown(content) : content;
 }
 
@@ -83,15 +105,6 @@ export function markdownToPlainText(content: string): string {
     .replace(/[`*_~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function stripHtml(content: string): string {
-  return stripTags(content).trim();
-}
-
-// One linear pass, then drop any leftover "<" so nested input like "<<b>script>" can't leave a tag
-function stripTags(content: string): string {
-  return content.replace(/<[^<>]*>/g, "").replace(/</g, "");
 }
 
 function stripMarkdown(content: string): string {
