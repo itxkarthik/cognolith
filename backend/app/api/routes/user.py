@@ -11,6 +11,7 @@ from app import crud
 from app.api.deps import CurrentUser, SessionDep, get_current_active_superuser
 from app.api.routes.auth import clear_auth_cookies, set_auth_cookies
 from app.core.config import settings
+from app.core.csrf import existing_csrf_token
 from app.core.database import engine
 from app.core.exceptions import AppError, ExternalServiceError
 from app.core.rate_limit import limiter
@@ -220,7 +221,7 @@ def _start_fresh_session(
         response,
         token_pair.access_token,
         token_pair.refresh_token,
-        csrf_token=request.cookies.get(settings.CSRF_COOKIE_NAME),
+        csrf_token=existing_csrf_token(request),
     )
     return None if request.state.auth_via_cookie else token_pair.access_token
 

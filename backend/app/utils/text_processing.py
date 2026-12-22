@@ -53,8 +53,9 @@ def markdown_to_plain_text(content: str) -> str:
     text = WIKI_LINK_PATTERN.sub(lambda match: _wiki_link_label(match.group(1)), text)
     text = _unfence_code(text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    # One level of parens in the URL: Wikipedia-style links like Paris_(city)
+    text = re.sub(r"!\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", text)
+    text = re.sub(r"\[([^\[\]]+)\]\((?:[^()]|\([^()]*\))*\)", r"\1", text)
     text = re.sub(
         r"^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+(?:\[[ xX]\]\s+)?", "", text, flags=re.MULTILINE
     )

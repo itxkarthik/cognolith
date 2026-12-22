@@ -12,7 +12,12 @@ from app import crud  # type: ignore[attr-defined]
 from app.api.deps import CurrentUser, SessionDep, TokenDep
 from app.core import security
 from app.core.config import settings
-from app.core.csrf import generate_csrf_token, get_csrf_token, set_csrf_cookie
+from app.core.csrf import (
+    existing_csrf_token,
+    generate_csrf_token,
+    get_csrf_token,
+    set_csrf_cookie,
+)
 from app.core.exceptions import AppError
 from app.core.rate_limit import hit_guessing_alert_limit, hit_login_email_limit, limiter
 from app.models.user import Message, Token, User, UserPublic, UserSettings
@@ -287,14 +292,14 @@ def refresh_access_token(
     except auth_service.RefreshAlreadyRotatedError:
         # No new tokens and no cookie changes: the concurrent refresh set them
         raise HTTPException(status_code=409, detail=REFRESH_ALREADY_ROTATED_DETAIL)
-    except ValueError as e:
-        return _refresh_failed(str(e))
+    except ValueError:
+        return _refresh_failed("Invalid or expired refresh token")
 
     set_auth_cookies(
         response,
         access_token=token_pair.access_token,
         refresh_token=token_pair.refresh_token,
-        csrf_token=request.cookies.get(settings.CSRF_COOKIE_NAME),
+        csrf_token=existing_csrf_token(request),
     )
 
     return Token(access_token=token_pair.access_token)

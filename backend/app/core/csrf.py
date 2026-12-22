@@ -12,6 +12,7 @@ This module provides CSRF protection by:
 """
 
 import logging
+import re
 import secrets
 
 from fastapi import Request, status
@@ -95,6 +96,15 @@ def generate_csrf_token() -> str:
         A secure random token string
     """
     return secrets.token_urlsafe(32)
+
+
+_CSRF_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def existing_csrf_token(request: Request) -> str | None:
+    """The request's CSRF cookie if it is shaped like one we issued, else None."""
+    token = request.cookies.get(settings.CSRF_COOKIE_NAME)
+    return token if token and _CSRF_TOKEN_PATTERN.fullmatch(token) else None
 
 
 def validate_csrf_token(token_from_cookie: str | None, token_from_header: str | None) -> bool:
@@ -251,7 +261,7 @@ async def get_csrf_token(request: Request, response: Response) -> dict:
     Returns:
         Dictionary with CSRF token information
     """
-    token = request.cookies.get(settings.CSRF_COOKIE_NAME) or generate_csrf_token()
+    token = existing_csrf_token(request) or generate_csrf_token()
     set_csrf_cookie(response, token)
     return {
         "csrf_token": token,
