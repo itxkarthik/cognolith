@@ -6,7 +6,7 @@ export interface MarkdownHeading {
 }
 
 export function htmlToMarkdown(content: string): string {
-  return content
+  const markdown = content
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "# $1\n\n")
     .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "## $1\n\n")
@@ -21,13 +21,14 @@ export function htmlToMarkdown(content: string): string {
     .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, "- $1\n")
     .replace(/<\/?(?:ul|ol)[^>]*>/gi, "\n")
     .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, "$1\n\n")
-    .replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "[$2]($1)")
-    .replace(/<[^>]+>/g, "")
+    .replace(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "[$2]($1)");
+  return stripTags(markdown)
     .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
+    // Last, so "&amp;lt;" stays the text "&lt;" instead of becoming "<"
+    .replace(/&amp;/gi, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -74,9 +75,10 @@ export function extractWikiLinkTitles(content: string): string[] {
 export function markdownToPlainText(content: string): string {
   return content
     .replace(/```[\s\S]*?```/g, " ")
-    .replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_, title, alias) => alias || title)
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    // No "[" inside a match, as in the backend's patterns: keeps these linear on runs of brackets
+    .replace(/\[\[([^[\]|#]+)(?:#[^[\]|]+)?(?:\|([^[\]]+))?\]\]/g, (_, title, alias) => alias || title)
+    .replace(/!\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+    .replace(/\[([^[\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-+*]|\d+\.)\s+/gm, "")
     .replace(/[`*_~]/g, "")
     .replace(/\s+/g, " ")
@@ -84,7 +86,12 @@ export function markdownToPlainText(content: string): string {
 }
 
 function stripHtml(content: string): string {
-  return content.replace(/<[^>]+>/g, "").trim();
+  return stripTags(content).trim();
+}
+
+// One linear pass, then drop any leftover "<" so nested input like "<<b>script>" can't leave a tag
+function stripTags(content: string): string {
+  return content.replace(/<[^<>]*>/g, "").replace(/</g, "");
 }
 
 function stripMarkdown(content: string): string {

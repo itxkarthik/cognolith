@@ -4,7 +4,7 @@ from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
-from app.core.csrf import CSRFMiddleware
+from app.core.csrf import CSRFMiddleware, existing_csrf_token, generate_csrf_token
 from app.core.middleware import MaxRequestBodySizeMiddleware
 
 
@@ -147,3 +147,14 @@ def test_same_origin_and_non_browser_login_posts_are_allowed() -> None:
 
     assert from_frontend.status_code == 200
     assert without_browser_headers.status_code == 200
+
+
+def test_only_a_well_formed_csrf_cookie_is_reused() -> None:
+    def request_with(cookie: str) -> Request:
+        header = f"{settings.CSRF_COOKIE_NAME}={cookie}".encode()
+        return Request({"type": "http", "headers": [(b"cookie", header)]})
+
+    token = generate_csrf_token()
+    assert existing_csrf_token(request_with(token)) == token
+    assert existing_csrf_token(request_with("x" * 42 + "!")) is None
+    assert existing_csrf_token(request_with("short")) is None

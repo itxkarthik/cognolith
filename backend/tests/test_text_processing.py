@@ -58,3 +58,16 @@ def test_markdown_to_plain_text_is_fast_on_long_runs_of_tabs() -> None:
     markdown_to_plain_text("a" + "\t" * 200_000 + "b |")
 
     assert time.perf_counter() - started < 1.0
+
+
+def test_markdown_to_plain_text_is_fast_on_unclosed_links() -> None:
+    started = time.perf_counter()
+    markdown_to_plain_text("![](" * 20_000 + "[\\" * 20_000)
+
+    assert time.perf_counter() - started < 1.0
+    assert markdown_to_plain_text("See ![chart](a.png) and [docs](https://x.y).") == (
+        "See chart and docs."
+    )
+    assert markdown_to_plain_text("See [Paris](https://en.wikipedia.org/wiki/Paris_(city)).") == (
+        "See Paris."
+    )
